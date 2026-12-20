@@ -206,12 +206,17 @@ function mkItem(q,pool){
   const k=(Array.isArray(q.k)?q.k:String(q.k||"").split(",")).map(s=>String(s).trim()).filter(Boolean);
   return{t:"essay",cat:q.cat||"",q:q.q,m:q.m||"",kshow:k,kn:k,need:0.6,e};
 }
-function termShort(x){const acc=x.t.split("/").map(s=>s.trim()).filter(Boolean);return{t:"short",cat:"",q:"다음 설명에 해당하는 용어는?\n"+x.d,accepts:acc,show:x.t,e:""}}
+const fullOf=x=>(Array.isArray(x.f)?x.f:String(x.f||"").split("/")).map(v=>String(v).trim()).filter(Boolean);
+function termShort(x){
+  const acc=x.t.split("/").map(s=>s.trim()).filter(Boolean),full=fullOf(x);
+  return{t:"short",cat:"",q:"다음 설명에 해당하는 용어는?"+(full.length?" (풀네임으로 적으세요)":"")+"\n"+x.d,
+    accepts:acc.concat(full),full,show:full.length?full.join(" / ")+" ("+x.t+")":x.t,e:""};
+}
 function termEssay(x){
   const k=String(x.k||"").split(/[,;\uff0c]/).map(s=>s.trim()).filter(Boolean);
   let kn=k,need=0.6;
   if(!k.length){kn=Array.from(new Set(x.d.split(/[\s,.]+/).map(norm).filter(v=>v.length>=2)));need=0.5}
-  const full=(Array.isArray(x.f)?x.f:String(x.f||"").split("/")).map(v=>String(v).trim()).filter(Boolean);
+  const full=fullOf(x);
   return{t:"essay",cat:"",q:"다음 용어를 설명하시오.\n"+x.t+(full.length?" (풀네임 써도 정답)":""),m:x.d,kshow:k,kn,need,full,e:""};
 }
 function start(){
@@ -274,7 +279,7 @@ function hits(o,i){const a=norm(sel[i]);return o.kn.filter(w=>a.includes(norm(w)
 function isOk(o,i){
   const v=sel[i];
   if(o.t==="mc")return v===o.a;
-  if(o.t==="short"||o.t==="pic"){const a=norm(v);return !!a&&o.accepts.some(x=>norm(x)===a)}
+  if(o.t==="short"||o.t==="pic"){const a=norm(v);return !!a&&(o.accepts.some(x=>norm(x)===a)||(o.full||[]).some(f=>a.includes(norm(f))))}
   if(mark[i]!==undefined)return mark[i];
   const full=o.full||[];
   if(full.length&&full.some(f=>norm(v).includes(norm(f))))return true;

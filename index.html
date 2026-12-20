@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>PMTC 테스트</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--sub:#6a7280;--line:#dfe3e8;--pri:#2557d6;--ok:#16824a;--okbg:#e4f5ec;--no:#c62f2f;--nobg:#fdeaea;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#14171b;--card:#1e2328;--tx:#eceff3;--sub:#9aa3af;--line:#303741;--pri:#6c9bff;--ok:#4cc790;--okbg:#14301f;--no:#ff7b7b;--nobg:#3a1a1a;color-scheme:dark}}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;-webkit-text-size-adjust:100%;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+main{max-width:640px;margin:0 auto;padding:16px 14px 90px}
+h1{font-size:20px;margin:6px 0 12px}h2{font-size:15px;margin:18px 0 8px}
+.sub{color:var(--sub);font-size:13px}.errc{color:var(--no)}.okc{color:var(--ok)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.card.good{border-color:var(--ok)}.card.badc{border-color:var(--no)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.between{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{font:inherit;min-height:44px;padding:8px 16px;border-radius:12px;border:0;background:var(--pri);color:#fff;cursor:pointer}
+button:disabled{opacity:.5}
+button.ghost{background:transparent;color:var(--tx);border:1px solid var(--line)}
+button.tbtn{display:block;text-align:left;background:var(--card);color:var(--tx);border:1px solid var(--line);padding:16px}
+button.tbtn b{display:block;font-size:16px}
+button.chip{min-height:40px;background:var(--card);color:var(--tx);border:1px solid var(--line);padding:6px 14px}
+button.chip.on{border-color:var(--pri);color:var(--pri);font-weight:600}
+button.big{width:100%;min-height:50px;font-size:17px;font-weight:600}
+button.opt{display:block;width:100%;text-align:left;background:var(--card);color:var(--tx);border:1px solid var(--line);margin:8px 0;white-space:normal}
+button.opt.sel{border-color:var(--pri);background:color-mix(in srgb,var(--pri) 12%,transparent)}
+div.opt{padding:10px 14px;border:1px solid var(--line);border-radius:12px;margin:8px 0}
+.opt.ok{border-color:var(--ok);background:var(--okbg)}.opt.bad{border-color:var(--no);background:var(--nobg)}
+input,textarea{width:100%;font:inherit;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--tx)}
+textarea{min-height:110px}
+input[type=number]{width:90px}
+.cat{font-size:12px;color:var(--sub);margin-bottom:4px}
+.q{margin:0 0 10px;font-weight:600;white-space:pre-wrap}
+.pic{display:block;width:150px;max-width:60%;margin:6px auto 12px;border-radius:6px;background:#fff}
+.bar{position:sticky;top:0;background:var(--bg);padding:8px 0;margin-bottom:8px;display:flex;align-items:center;gap:10px;z-index:2}
+.pg{flex:1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}.pg i{display:block;height:100%;width:0;background:var(--pri)}
+.fix{position:fixed;left:0;right:0;bottom:0;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));background:var(--bg);border-top:1px solid var(--line)}
+.fix>*{max-width:612px;margin:0 auto;display:block}
+.tag{font-size:12px;border-radius:99px;padding:1px 8px;margin-left:6px;border:1px solid}
+.tag.o{color:var(--ok)}.tag.x{color:var(--no)}
+.score{text-align:center;font-size:40px;font-weight:700;margin:8px 0}
+.pre{white-space:pre-wrap}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+"use strict";
+const TOPICS=["1주차","반도체용어","2주차","반도체 part's","3주차","4주차"];
+const ITER=250000;
+const APP=document.getElementById("app");
+let PW="",MAN=[],DATA=null,curTopic="",curSet=null,cfg={},qs=[],sel={},mark={},warn=false;
+
+/* ---------- 암호 ---------- */
+function toB64(u){let s="";for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
+function fromB64(s){const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
+async function deriveKey(pw,salt){
+  const m=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:ITER,hash:"SHA-256"},m,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+async function decrypt(box,pw){
+  const k=await deriveKey(pw,fromB64(box.s));
+  const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:fromB64(box.i)},k,fromB64(box.c));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+
+/* ---------- 공통 ---------- */
+function h(t,o,...c){
+  const e=document.createElement(t);
+  for(const k in o||{}){
+    if(k==="class")e.className=o[k];
+    else if(k.startsWith("on"))e[k]=o[k];
+    else e.setAttribute(k,o[k]);
+  }
+  c.flat(2).forEach(x=>{if(x!==null&&x!==undefined&&x!==false)e.append(x)});
+  return e;
+}
+function show(...a){APP.replaceChildren(...a.flat(2).filter(Boolean));window.scrollTo(0,0)}
+const sh=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const norm=s=>String(s==null?"":s).toLowerCase().replace(/[\s.,;:!?()\[\]{}'"\u2018\u2019\u201c\u201d\-_\/·]/g,"");
+const qType=q=>q.t||q.type||(q.img?"pic":"mc");
+const toArr=v=>Array.isArray(v)?v.map(String):String(v==null?"":v).split("/").map(s=>s.trim()).filter(Boolean);
+const topicOf=s=>TOPICS.includes(s.topic)?s.topic:"기타";
+const setsOf=tp=>MAN.filter(s=>topicOf(s)===tp);
+async function loadEnc(path){
+  const r=await fetch(path+"?t="+Date.now(),{cache:"no-store"});
+  if(!r.ok)throw new Error("fetch "+r.status);
+  return decrypt(await r.json(),PW);
+}
+
+/* ---------- 암호 입력 ---------- */
+function gate(msg){
+  const pw=h("input",{type:"password",placeholder:"암호",autocomplete:"off"});
+  const m=h("p",{class:"errc"},msg||"");
+  const btn=h("button",{class:"big"},"입장");
+  const go=async()=>{
+    if(!pw.value)return;
+    btn.disabled=true;m.className="sub";m.textContent="확인하는 중…";
+    let box;
+    try{
+      const r=await fetch("data/index.enc.json?t="+Date.now(),{cache:"no-store"});
+      if(!r.ok)throw new Error("fetch");
+      box=await r.json();
+    }catch(e){m.className="errc";m.textContent="데이터를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.";btn.disabled=false;return}
+    try{
+      const man=await decrypt(box,pw.value);
+      PW=pw.value;MAN=man.sets||[];home();
+    }catch(e){m.className="errc";m.textContent="암호가 틀렸어요.";pw.value="";btn.disabled=false}
+  };
+  btn.onclick=go;
+  pw.addEventListener("keydown",e=>{if(e.key==="Enter")go()});
+  show(h("h1",{},"🔒 PMTC 테스트"),h("div",{class:"card"},pw,h("div",{style:"height:10px"}),btn,m));
+}
+
+/* ---------- 홈 / 주제 ---------- */
+function home(){
+  const list=TOPICS.concat(MAN.some(s=>topicOf(s)==="기타")?["기타"]:[]);
+  show(h("h1",{},"📝 PMTC 테스트"),
+    h("div",{class:"grid"},list.map(tp=>{
+      const n=setsOf(tp).length;
+      return h("button",{class:"tbtn",onclick:()=>topic(tp)},h("b",{},tp),h("span",{class:"sub"},n?n+"개 세트":"준비 중"));
+    })));
+}
+function topic(tp){
+  curTopic=tp;
+  const list=setsOf(tp);
+  show(h("button",{class:"ghost",onclick:home},"← 주제 목록"),h("h1",{style:"margin-top:14px"},tp),
+    list.length?list.map(s=>h("div",{class:"card between"},
+      h("div",{},h("b",{},s.title),h("div",{class:"sub"},s.info||"")),
+      h("button",{onclick:()=>openSet(s)},"선택"))):h("div",{class:"card sub"},"아직 문제가 없어요."));
+}
+async function openSet(s){
+  curSet=s;
+  show(h("p",{class:"sub"},"불러오는 중…"));
+  try{DATA=await loadEnc(s.file)}
+  catch(e){show(h("p",{class:"errc"},"문제를 불러오지 못했어요."),h("button",{onclick:()=>topic(curTopic)},"돌아가기"));return}
+  const pool=DATA.terms||DATA.questions||[];
+  const max=pool.length;
+  cfg={n:Math.min(30,max),k:4,n1:Math.min(15,max),n2:Math.min(15,max),max};
+  setup();
+}
+
+/* ---------- 시험 설정 ---------- */
+function chips(vals,get,set){
+  return h("div",{class:"row"},vals.map(v=>h("button",{class:"chip"+(get()===v[0]?" on":""),onclick:()=>{set(v[0]);setup()}},v[1])));
+}
+function setup(msg){
+  const max=cfg.max;
+  const back=h("button",{class:"ghost",onclick:()=>topic(curTopic)},"← "+curTopic);
+  const status=h("div",{class:"sub errc",style:"margin-top:8px"},msg||"");
+  const body=[];
+  if(DATA.terms){
+    const num=(key)=>h("input",{type:"number",min:0,max:max,value:cfg[key],inputmode:"numeric",onchange:e=>{cfg[key]=Math.max(0,Math.min(max,+e.target.value||0));setup()}});
+    body.push(h("p",{class:"sub"},"용어 "+max+"개 · 용어 하나로 주관식(설명 → 용어)과 서술형(용어 → 설명)을 만들어요."),
+      h("h2",{},"문제 수 (주관식 + 서술형 반반)"),
+      h("div",{class:"row"},[30,40,50].map(p=>h("button",{class:"chip",onclick:()=>{cfg.n1=Math.min(max,Math.ceil(p/2));cfg.n2=Math.min(max,Math.floor(p/2));setup()}},p+"문제"))),
+      h("h2",{},"직접 정하기"),
+      h("div",{class:"row"},h("span",{class:"sub"},"주관식"),num("n1"),h("span",{class:"sub"},"서술형"),num("n2")),
+      h("p",{class:"sub"},"합계 "+(cfg.n1+cfg.n2)+"문제 · 한 유형당 최대 "+max+"문제"));
+  }else{
+    const hasMc=DATA.questions.some(q=>qType(q)==="mc");
+    const nums=[30,40,50,60].filter(n=>n<max).map(n=>[n,n+"문제"]).concat([[max,"전체 "+max]]);
+    body.push(h("p",{class:"sub"},"문제은행 "+max+"문항"),
+      h("h2",{},"문제 수"),chips(nums,()=>cfg.n,v=>cfg.n=v),
+      h("div",{class:"row",style:"margin-top:10px"},
+        h("input",{type:"number",min:1,max:max,value:cfg.n,inputmode:"numeric",onchange:e=>{cfg.n=Math.max(1,Math.min(max,+e.target.value||1));setup()}}),
+        h("span",{class:"sub"},"직접 입력 (최대 "+max+")")));
+    if(hasMc)body.push(h("h2",{},"보기 개수"),chips([[3,"3지선다"],[4,"4지선다"],[5,"5지선다"]],()=>cfg.k,v=>cfg.k=v));
+  }
+  show(back,h("h1",{style:"margin-top:14px"},curSet.title),body,
+    h("div",{style:"height:16px"}),h("button",{class:"big",onclick:start},"시험 시작"),status);
+}
+
+/* ---------- 문제 만들기 ---------- */
+function mkItem(q,pool){
+  const t=qType(q),e=q.e||"";
+  if(t==="mc"){
+    const a=String(q.a),w=[];
+    const add=s=>{s=String(s).trim();if(s&&s!==a&&!a.includes(s)&&!w.includes(s))w.push(s)};
+    sh(q.w||[]).forEach(add);
+    sh(pool.filter(y=>y!==q&&y.cat===q.cat&&qType(y)==="mc").map(y=>y.a)).forEach(add);
+    sh(pool.filter(y=>y!==q&&qType(y)==="mc").map(y=>y.a)).forEach(add);
+    return{t:"mc",cat:q.cat||"",q:q.q,a,opts:sh([a].concat(w.slice(0,cfg.k-1))),e};
+  }
+  if(t==="pic"){const acc=[String(q.a)].concat(q.alias||[]);return{t,cat:q.cat||"",q:q.q,img:q.img,accepts:acc,show:String(q.a),e}}
+  if(t==="short"){const acc=toArr(q.a);return{t,cat:q.cat||"",q:q.q,accepts:acc,show:acc.join(" / "),e}}
+  const k=(Array.isArray(q.k)?q.k:String(q.k||"").split(",")).map(s=>String(s).trim()).filter(Boolean);
+  return{t:"essay",cat:q.cat||"",q:q.q,m:q.m||"",kshow:k,kn:k,need:0.6,e};
+}
+function termShort(x){const acc=x.t.split("/").map(s=>s.trim()).filter(Boolean);return{t:"short",cat:"",q:"다음 설명에 해당하는 용어는?\n"+x.d,accepts:acc,show:x.t,e:""}}
+function termEssay(x){
+  const k=String(x.k||"").split(/[,;\uff0c]/).map(s=>s.trim()).filter(Boolean);
+  let kn=k,need=0.6;
+  if(!k.length){kn=Array.from(new Set(x.d.split(/[\s,.]+/).map(norm).filter(v=>v.length>=2)));need=0.5}
+  return{t:"essay",cat:"",q:"다음 용어를 설명하시오.\n"+x.t,m:x.d,kshow:k,kn,need,e:""};
+}
+function start(){
+  let items;
+  if(DATA.terms){
+    const T=DATA.terms,n1=cfg.n1,n2=cfg.n2;
+    if(n1+n2===0){setup("문제 수를 정해 주세요.");return}
+    let A,B;
+    if(n1+n2<=T.length){const a=sh(T);A=a.slice(0,n1);B=a.slice(n1,n1+n2)}
+    else{A=sh(T).slice(0,n1);B=sh(T).slice(0,n2)}
+    items=A.map(termShort).concat(B.map(termEssay));
+  }else{
+    const pool=DATA.questions;
+    let pick=sh(pool).slice(0,Math.min(cfg.n,pool.length));
+    const pics=pool.filter(x=>qType(x)==="pic");
+    if(pics.length&&!pick.some(x=>qType(x)==="pic")){
+      pick[Math.floor(Math.random()*pick.length)]=pics[Math.floor(Math.random()*pics.length)];
+      pick=sh(pick);
+    }
+    items=pick.map(q=>mkItem(q,pool));
+  }
+  run(items);
+}
+
+/* ---------- 풀이 ---------- */
+const KIND=o=>({mc:"객관식",short:"주관식",pic:"그림 문제",essay:"서술형"}[o.t]+(o.cat?" · "+o.cat:""));
+function run(items){qs=items;sel={};mark={};warn=false;quiz()}
+function quiz(){
+  const cnt=h("span"),pg=h("i");
+  const upd=()=>{const n=Object.keys(sel).length;cnt.textContent=n+" / "+qs.length;pg.style.width=(n/qs.length*100)+"%"};
+  const btn=h("button",{class:"big"},"제출하고 채점");
+  const reset=()=>{warn=false;btn.textContent="제출하고 채점"};
+  btn.onclick=()=>{
+    const un=qs.length-Object.keys(sel).length;
+    if(un>0&&!warn){warn=true;btn.textContent="미응답 "+un+"개 · 한 번 더 누르면 제출";return}
+    result("wrong");
+  };
+  const setVal=(i,v)=>{v=v.trim();if(v)sel[i]=v;else delete sel[i];reset();upd()};
+  const cards=qs.map((o,i)=>{
+    let body;
+    if(o.t==="mc"){
+      const bs=o.opts.map(t=>h("button",{class:"opt",onclick:()=>{sel[i]=t;reset();bs.forEach(z=>z.classList.toggle("sel",z.textContent===t));upd()}},t));
+      body=bs;
+    }else if(o.t==="essay"){
+      body=h("textarea",{placeholder:"설명 입력",oninput:e=>setVal(i,e.target.value)});
+    }else{
+      body=h("input",{type:"text",placeholder:o.t==="pic"?"그림문자 이름을 직접 입력":"정답 입력",autocomplete:"off",autocapitalize:"off",oninput:e=>setVal(i,e.target.value)});
+    }
+    return h("div",{class:"card"},h("div",{class:"cat"},(i+1)+"번 · "+KIND(o)),h("p",{class:"q"},o.q),
+      o.img?h("img",{class:"pic",src:o.img,alt:"GHS 그림문자"}):null,body);
+  });
+  show(h("div",{class:"bar"},cnt,h("div",{class:"pg"},pg),
+      h("button",{class:"ghost",style:"min-height:34px;padding:4px 10px;font-size:13px",onclick:()=>setup()},"그만두기")),
+    cards,h("div",{class:"fix"},btn));
+  upd();
+}
+
+/* ---------- 채점 ---------- */
+function hits(o,i){const a=norm(sel[i]);return o.kn.filter(w=>a.includes(norm(w))).length}
+function isOk(o,i){
+  const v=sel[i];
+  if(o.t==="mc")return v===o.a;
+  if(o.t==="short"||o.t==="pic"){const a=norm(v);return !!a&&o.accepts.some(x=>norm(x)===a)}
+  if(mark[i]!==undefined)return mark[i];
+  if(!norm(v)||!o.kn.length)return false;
+  return hits(o,i)/o.kn.length>=o.need;
+}
+function result(f){
+  f=f||"wrong";warn=false;
+  const all=qs.map((_,i)=>i),wrong=all.filter(i=>!isOk(qs[i],i));
+  const ok=qs.length-wrong.length,pct=Math.round(ok/qs.length*100);
+  const list=(f==="wrong"?wrong:all).map(i=>{
+    const o=qs[i],good=isOk(o,i),mine=sel[i];
+    const tag=h("span",{class:"tag "+(good?"o":"x")},good?"정답":(mine?"오답":"미응답"));
+    const head=h("div",{class:"cat"},(i+1)+"번 · "+KIND(o),tag);
+    const pic=o.img?h("img",{class:"pic",src:o.img,alt:"GHS 그림문자"}):null;
+    let body;
+    if(o.t==="mc"){
+      body=o.opts.map(t=>h("div",{class:"opt "+(t===o.a?"ok":(t===mine?"bad":""))},(t===o.a?"✓ ":t===mine?"✗ ":"")+t));
+    }else if(o.t==="essay"){
+      const r=h("div",{class:"row",style:"margin-top:8px"},[["맞게 썼어요",true],["틀렸어요",false]].map(([lb,v])=>
+        h("button",{class:good===v?"":"ghost",onclick:()=>{mark[i]=v;result(f)}},lb)));
+      body=[h("div",{class:"opt "+(good?"ok":"bad")+" pre"},"내 답안: "+(mine||"(비어 있음)")),
+        h("div",{class:"opt ok pre"},"✓ 모범답안: "+o.m),
+        o.kshow.length?h("div",{class:"sub"},"키워드 "+hits(o,i)+"/"+o.kn.length+" 포함: "+o.kshow.join(", ")):null,
+        h("div",{class:"sub",style:"margin-top:6px"},"직접 판정할 수 있어요"),r];
+    }else{
+      body=[h("div",{class:"opt "+(good?"ok":"bad")},"내 답: "+(mine||"(비어 있음)")),h("div",{class:"opt ok"},"✓ 정답: "+o.show)];
+    }
+    return h("div",{class:"card "+(good?"good":"badc")},head,h("p",{class:"q"},o.q),pic,body,o.e?h("div",{class:"sub"},"해설: "+o.e):null);
+  });
+  const retry=wrong.length?h("button",{class:"big",onclick:()=>run(wrong.map(i=>({...qs[i],opts:qs[i].opts?sh(qs[i].opts):undefined})))},"틀린 문제만 다시 풀기"):null;
+  show(h("h1",{},"채점 결과"),h("div",{class:"score"},ok+" / "+qs.length),
+    h("p",{class:"sub",style:"text-align:center"},"정답률 "+pct+"% · 오답 "+wrong.length+"개"
+      +(qs.some(o=>o.t==="essay")?" · 서술형은 직접 판정으로 고칠 수 있어요":"")),
+    h("div",{class:"row",style:"margin:12px 0"},
+      h("button",{class:"chip"+(f==="wrong"?" on":""),onclick:()=>result("wrong")},"오답만 ("+wrong.length+")"),
+      h("button",{class:"chip"+(f==="all"?" on":""),onclick:()=>result("all")},"전체 보기")),
+    list.length?list:h("div",{class:"card"},"틀린 문제가 없어요. 만점이에요! 🎉"),
+    retry,h("div",{style:"height:10px"}),
+    h("div",{class:"row"},h("button",{class:"ghost",onclick:()=>setup()},"설정으로"),h("button",{class:"ghost",onclick:()=>topic(curTopic)},"세트 목록"),h("button",{class:"ghost",onclick:home},"처음으로")));
+}
+
+gate();
+</script>
+</body>
+</html>

@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>PMTC 문제 암호화 도구</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--sub:#6a7280;--line:#dfe3e8;--pri:#2557d6;--ok:#16824a;--no:#c62f2f;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#14171b;--card:#1e2328;--tx:#eceff3;--sub:#9aa3af;--line:#303741;--pri:#6c9bff;--ok:#4cc790;--no:#ff7b7b;color-scheme:dark}}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px 14px 60px}
+h1{font-size:20px}h2{font-size:15px;margin:18px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.sub{color:var(--sub);font-size:13px}.err{color:var(--no)}.ok{color:var(--ok)}
+input{width:100%;font:inherit;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--tx);margin-bottom:10px}
+button,a.btn{display:inline-block;font:inherit;min-height:44px;padding:10px 16px;border-radius:12px;border:0;background:var(--pri);color:#fff;cursor:pointer;text-decoration:none}
+a.dl{color:var(--pri)}
+li{margin:4px 0;word-break:break-all}
+</style>
+</head>
+<body>
+<main>
+<h1>🔐 PMTC 문제 암호화 도구</h1>
+<div class="card">
+  <p class="sub">문제 JSON 파일을 고르고 암호를 정하면, GitHub에 올릴 암호화 파일을 만들어 줘요. 파일은 이 브라우저 안에서만 처리되고 어디로도 전송되지 않아요.</p>
+  <h2>1. 암호</h2>
+  <input id="pw" type="password" placeholder="암호" autocomplete="new-password">
+  <input id="pw2" type="password" placeholder="암호 한 번 더" autocomplete="new-password">
+  <div id="pwHint" class="sub">10자 이상의 긴 암호를 권장해요. 짧은 암호는 암호화 파일을 받아서 대입해 보면 풀릴 수 있어요.</div>
+  <h2>2. 문제 파일 (여러 개 선택 가능)</h2>
+  <input id="files" type="file" multiple accept=".json,application/json">
+  <div class="sub">매번 올릴 파일 전부를 한꺼번에 골라 주세요. 주제 목록(index)을 이 파일들로 다시 만들어요.</div>
+  <div style="height:12px"></div>
+  <button id="go">암호화하기</button>
+  <p id="msg" class="sub"></p>
+</div>
+<div id="out"></div>
+</main>
+<script>
+"use strict";
+const ITER=250000;
+const $=id=>document.getElementById(id);
+function toB64(u){let s="";for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
+async function deriveKey(pw,salt){
+  const m=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:ITER,hash:"SHA-256"},m,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+async function encrypt(obj,pw){
+  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const k=await deriveKey(pw,salt);
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},k,new TextEncoder().encode(JSON.stringify(obj))));
+  return{v:1,s:toB64(salt),i:toB64(iv),c:toB64(ct)};
+}
+
+/* store 방식 zip */
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+function makeZip(files){
+  const te=new TextEncoder(),parts=[],central=[];let off=0;
+  const u16=n=>[n&255,(n>>8)&255],u32=n=>[n&255,(n>>>8)&255,(n>>>16)&255,(n>>>24)&255];
+  files.forEach(f=>{
+    const nm=te.encode(f.name),crc=crc32(f.data),sz=f.data.length;
+    const lh=new Uint8Array([0x50,0x4b,3,4,...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),...u32(crc),...u32(sz),...u32(sz),...u16(nm.length),...u16(0)]);
+    parts.push(lh,nm,f.data);
+    central.push(new Uint8Array([0x50,0x4b,1,2,...u16(20),...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),...u32(crc),...u32(sz),...u32(sz),...u16(nm.length),...u16(0),...u16(0),...u16(0),...u16(0),...u32(0),...u32(off)]),nm);
+    off+=lh.length+nm.length+sz;
+  });
+  const cdSize=central.reduce((s,x)=>s+x.length,0);
+  const end=new Uint8Array([0x50,0x4b,5,6,...u16(0),...u16(0),...u16(files.length),...u16(files.length),...u32(cdSize),...u32(off),...u16(0)]);
+  return new Blob([...parts,...central,end],{type:"application/zip"});
+}
+
+function describe(o){
+  if(Array.isArray(o.terms))return"용어 "+o.terms.length+"개 · 주관식/서술형 자동 출제";
+  const c={mc:0,short:0,pic:0,essay:0};
+  o.questions.forEach(q=>{c[q.t||q.type||(q.img?"pic":"mc")]++});
+  const names={mc:"객관식",short:"주관식",pic:"그림",essay:"서술형"};
+  return"총 "+o.questions.length+"문제 ("+Object.keys(c).filter(k=>c[k]).map(k=>names[k]+" "+c[k]).join(" · ")+")";
+}
+function say(t,cls){const m=$("msg");m.textContent=t;m.className=cls||"sub"}
+
+$("go").onclick=async()=>{
+  const pw=$("pw").value;
+  if(pw.length<4){say("암호를 4자 이상 입력해 주세요.","err");return}
+  if(pw!==$("pw2").value){say("암호 두 칸이 서로 달라요.","err");return}
+  const fl=[...$("files").files];
+  if(!fl.length){say("문제 파일을 골라 주세요.","err");return}
+  $("go").disabled=true;$("out").textContent="";
+  say("암호화하는 중… 파일마다 몇 초 걸릴 수 있어요.");
+  try{
+    const te=new TextEncoder(),res=[],sets=[],used=new Set(),notes=[];
+    for(let n=0;n<fl.length;n++){
+      const f=fl[n];let obj;
+      try{obj=JSON.parse(await f.text())}catch(e){throw new Error(f.name+": JSON 형식이 올바르지 않아요.")}
+      if(typeof obj.topic!=="string"||!obj.title||!(Array.isArray(obj.terms)||Array.isArray(obj.questions)))
+        throw new Error(f.name+": topic, title, 그리고 terms 또는 questions가 있어야 해요.");
+      let base=f.name.replace(/\.json$/i,"").replace(/[^A-Za-z0-9_-]/g,"")||("set"+(n+1));
+      while(used.has(base))base+="_"+(n+1);
+      used.add(base);
+      const path="data/"+base+".enc.json";
+      res.push({name:path,data:te.encode(JSON.stringify(await encrypt(obj,pw)))});
+      sets.push({topic:obj.topic,title:obj.title,file:path,info:describe(obj)});
+      notes.push(f.name+" → "+path+" · "+obj.topic+" · "+describe(obj));
+    }
+    res.push({name:"data/index.enc.json",data:te.encode(JSON.stringify(await encrypt({v:1,sets},pw)))});
+    const out=$("out"),card=document.createElement("div");card.className="card";
+    const h2=document.createElement("h2");h2.textContent="완성! 아래 파일들이 만들어졌어요";card.appendChild(h2);
+    const ul=document.createElement("ul");
+    notes.concat(["data/index.enc.json · 주제/세트 목록 (암호화됨)"]).forEach(t=>{const li=document.createElement("li");li.textContent=t;ul.appendChild(li)});
+    card.appendChild(ul);
+    const zip=makeZip(res),a=document.createElement("a");
+    a.className="btn";a.href=URL.createObjectURL(zip);a.download="PMTC_data.zip";a.textContent="PMTC_data.zip 받기";
+    card.appendChild(a);
+    const p=document.createElement("p");p.className="sub";
+    p.textContent="압축을 풀면 data 폴더가 나와요. 그 안의 파일들을 GitHub 저장소의 data 폴더에 올리면 끝이에요. 기존 파일과 이름이 같으면 덮어써져요.";
+    card.appendChild(p);
+    const h3=document.createElement("p");h3.className="sub";h3.textContent="압축이 불편하면 파일을 하나씩 받을 수도 있어요:";card.appendChild(h3);
+    const ul2=document.createElement("ul");
+    res.forEach(r=>{const li=document.createElement("li"),b=document.createElement("a");
+      b.className="dl";b.href=URL.createObjectURL(new Blob([r.data],{type:"application/json"}));b.download=r.name.split("/").pop();b.textContent=r.name.split("/").pop();
+      li.appendChild(b);ul2.appendChild(li)});
+    card.appendChild(ul2);
+    out.appendChild(card);
+    say("암호: 잊어버리면 복구할 수 없으니 따로 잘 적어 두세요.","ok");
+  }catch(e){say("⚠ "+e.message,"err")}
+  $("go").disabled=false;
+};
+</script>
+</body>
+</html>

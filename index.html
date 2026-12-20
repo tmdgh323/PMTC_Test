@@ -93,27 +93,41 @@ async function loadEnc(path){
 }
 
 /* ---------- 암호 입력 ---------- */
+const store={
+  get(){try{return localStorage.getItem("pmtc_pw")||""}catch(e){return ""}},
+  set(v){try{localStorage.setItem("pmtc_pw",v)}catch(e){}},
+  del(){try{localStorage.removeItem("pmtc_pw")}catch(e){}}
+};
+async function tryPw(p){
+  let box;
+  try{
+    const r=await fetch("data/index.enc.json?t="+Date.now(),{cache:"no-store"});
+    if(!r.ok)throw new Error("fetch");
+    box=await r.json();
+  }catch(e){return"net"}
+  try{const man=await decrypt(box,p);PW=p;MAN=man.sets||[];return"ok"}
+  catch(e){return"wrong"}
+}
 function gate(msg){
   const pw=h("input",{type:"password",placeholder:"암호",autocomplete:"off"});
   const m=h("p",{class:"errc"},msg||"");
+  const rem=h("input",{type:"checkbox",style:"width:20px;height:20px;margin:0"});
   const btn=h("button",{class:"big"},"입장");
   const go=async()=>{
     if(!pw.value)return;
     btn.disabled=true;m.className="sub";m.textContent="확인하는 중…";
-    let box;
-    try{
-      const r=await fetch("data/index.enc.json?t="+Date.now(),{cache:"no-store"});
-      if(!r.ok)throw new Error("fetch");
-      box=await r.json();
-    }catch(e){m.className="errc";m.textContent="데이터를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.";btn.disabled=false;return}
-    try{
-      const man=await decrypt(box,pw.value);
-      PW=pw.value;MAN=man.sets||[];home();
-    }catch(e){m.className="errc";m.textContent="암호가 틀렸어요.";pw.value="";btn.disabled=false}
+    const r=await tryPw(pw.value);
+    if(r==="ok"){if(rem.checked)store.set(pw.value);else store.del();home();return}
+    m.className="errc";
+    m.textContent=r==="wrong"?"암호가 틀렸어요.":"데이터를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.";
+    if(r==="wrong")pw.value="";
+    btn.disabled=false;
   };
   btn.onclick=go;
   pw.addEventListener("keydown",e=>{if(e.key==="Enter")go()});
-  show(h("h1",{},"🔒 PMTC 테스트"),h("div",{class:"card"},pw,h("div",{style:"height:10px"}),btn,m));
+  show(h("h1",{},"🔒 PMTC 테스트"),h("div",{class:"card"},pw,
+    h("label",{class:"row",style:"margin:10px 0 12px;font-size:14px;cursor:pointer"},rem,"이 기기에서 암호 기억하기"),
+    btn,m,h("div",{class:"sub"},"내 폰이나 내 컴퓨터에서만 체크하세요.")));
 }
 
 /* ---------- 홈 / 주제 ---------- */
@@ -123,7 +137,8 @@ function home(){
     h("div",{class:"grid"},list.map(tp=>{
       const n=setsOf(tp).length;
       return h("button",{class:"tbtn",onclick:()=>topic(tp)},h("b",{},tp),h("span",{class:"sub"},n?n+"개 세트":"준비 중"));
-    })));
+    })),
+    store.get()?h("div",{style:"margin-top:18px;text-align:center"},h("button",{class:"ghost",onclick:()=>{store.del();PW="";MAN=[];gate()}},"이 기기에서 로그아웃 (암호 기억 지우기)")):null);
 }
 function topic(tp){
   curTopic=tp;
@@ -299,7 +314,15 @@ function result(f){
     h("div",{class:"row"},h("button",{class:"ghost",onclick:()=>setup()},"설정으로"),h("button",{class:"ghost",onclick:()=>topic(curTopic)},"세트 목록"),h("button",{class:"ghost",onclick:home},"처음으로")));
 }
 
-gate();
+(async()=>{
+  const p=store.get();
+  if(!p){gate();return}
+  show(h("p",{class:"sub"},"불러오는 중…"));
+  const r=await tryPw(p);
+  if(r==="ok"){home();return}
+  if(r==="wrong"){store.del();gate("암호가 바뀌었어요. 새 암호를 입력해 주세요.");return}
+  gate("데이터를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
+})();
 </script>
 </body>
 </html>

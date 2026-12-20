@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>PMTC 관리자</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--sub:#6a7280;--line:#dfe3e8;--pri:#2557d6;--ok:#16824a;--no:#c62f2f;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#14171b;--card:#1e2328;--tx:#eceff3;--sub:#9aa3af;--line:#303741;--pri:#6c9bff;--ok:#4cc790;--no:#ff7b7b;color-scheme:dark}}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+main{max-width:760px;margin:0 auto;padding:16px 14px 60px}
+h1{font-size:20px;margin:6px 0 12px}h2{font-size:15px;margin:18px 0 8px}
+.sub{color:var(--sub);font-size:13px}.errc{color:var(--no)}.okc{color:var(--ok)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.between{display:flex;justify-content:space-between;align-items:center;gap:10px}
+button{font:inherit;min-height:44px;padding:8px 16px;border-radius:12px;border:0;background:var(--pri);color:#fff;cursor:pointer}
+button:disabled{opacity:.5}
+button.ghost{background:transparent;color:var(--tx);border:1px solid var(--line)}
+button.sm{min-height:34px;padding:4px 10px;font-size:13px}
+button.chip{min-height:38px;background:var(--card);color:var(--tx);border:1px solid var(--line);padding:6px 14px}
+button.chip.on{border-color:var(--pri);color:var(--pri);font-weight:600}
+input,textarea,select{width:100%;font:inherit;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--tx);margin:4px 0 10px}
+textarea{min-height:90px}
+label.f{display:block;font-size:13px;color:var(--sub)}
+.cat{font-size:12px;color:var(--sub)}
+.clip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding:10px;border-radius:8px;overflow-x:auto}
+details{margin:8px 0}summary{cursor:pointer;color:var(--pri)}
+a.btn{display:inline-block;padding:10px 16px;border-radius:12px;background:var(--pri);color:#fff;text-decoration:none}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+"use strict";
+const TOPICS=["1주차","반도체용어","2주차","반도체 part's","3주차","4주차"];
+const ITER=250000;
+const APP=document.getElementById("app");
+let PW="",SETS=[],ORIG=[];
+
+/* ---------- 암호 / zip ---------- */
+function toB64(u){let s="";for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
+function fromB64(s){const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
+async function deriveKey(pw,salt){
+  const m=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:ITER,hash:"SHA-256"},m,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+async function decrypt(box,pw){
+  const k=await deriveKey(pw,fromB64(box.s));
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:fromB64(box.i)},k,fromB64(box.c))));
+}
+async function encrypt(obj,pw){
+  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const k=await deriveKey(pw,salt);
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},k,new TextEncoder().encode(JSON.stringify(obj))));
+  return{v:1,s:toB64(salt),i:toB64(iv),c:toB64(ct)};
+}
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+function makeZip(files){
+  const te=new TextEncoder(),parts=[],central=[];let off=0;
+  const u16=n=>[n&255,(n>>8)&255],u32=n=>[n&255,(n>>>8)&255,(n>>>16)&255,(n>>>24)&255];
+  files.forEach(f=>{
+    const nm=te.encode(f.name),crc=crc32(f.data),sz=f.data.length;
+    const lh=new Uint8Array([0x50,0x4b,3,4,...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),...u32(crc),...u32(sz),...u32(sz),...u16(nm.length),...u16(0)]);
+    parts.push(lh,nm,f.data);
+    central.push(new Uint8Array([0x50,0x4b,1,2,...u16(20),...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),...u32(crc),...u32(sz),...u32(sz),...u16(nm.length),...u16(0),...u16(0),...u16(0),...u16(0),...u32(0),...u32(off)]),nm);
+    off+=lh.length+nm.length+sz;
+  });
+  const cd=central.reduce((s,x)=>s+x.length,0);
+  const end=new Uint8Array([0x50,0x4b,5,6,...u16(0),...u16(0),...u16(files.length),...u16(files.length),...u32(cd),...u32(off),...u16(0)]);
+  return new Blob([...parts,...central,end],{type:"application/zip"});
+}
+
+/* ---------- 공통 ---------- */
+function h(t,o,...c){
+  const e=document.createElement(t);
+  for(const k in o||{}){
+    if(k==="class")e.className=o[k];
+    else if(k.startsWith("on"))e[k]=o[k];
+    else e.setAttribute(k,o[k]);
+  }
+  c.flat(2).forEach(x=>{if(x!==null&&x!==undefined&&x!==false)e.append(x)});
+  return e;
+}
+function show(...a){APP.replaceChildren(...a.flat(2).filter(Boolean));window.scrollTo(0,0)}
+const norm=s=>String(s==null?"":s).toLowerCase().replace(/[\s.,;:!?()\[\]{}'"\-_\/·]/g,"");
+const lines=s=>String(s||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+const csv=s=>String(s||"").split(/[,;\uff0c]/).map(x=>x.trim()).filter(Boolean);
+const qType=q=>q.t||q.type||(q.img?"pic":"mc");
+const el={
+  inp:(v,ph)=>{const e=h("input",{type:"text",placeholder:ph||""});e.value=v==null?"":v;return e},
+  ta:(v,ph)=>{const e=h("textarea",{placeholder:ph||""});e.value=v==null?"":v;return e},
+  sel:(opts,v,fn)=>{const e=h("select",{onchange:fn?()=>fn(e.value):null},opts.map(o=>h("option",{value:o[0]},o[1])));e.value=v;return e}
+};
+const fld=(lb,n)=>h("div",{},h("label",{class:"f"},lb),n);
+async function loadJSON(p){const r=await fetch(p+"?t="+Date.now(),{cache:"no-store"});if(!r.ok){const e=new Error("http "+r.status);e.status=r.status;throw e}return r.json()}
+function describe(o){
+  if(Array.isArray(o.terms))return"용어 "+o.terms.length+"개 · 주관식/서술형 자동 출제";
+  const c={mc:0,short:0,pic:0,essay:0},nm={mc:"객관식",short:"주관식",pic:"그림",essay:"서술형"};
+  o.questions.forEach(q=>{c[qType(q)]++});
+  return"총 "+o.questions.length+"문제 ("+Object.keys(c).filter(k=>c[k]).map(k=>nm[k]+" "+c[k]).join(" · ")+")";
+}
+
+/* ---------- 로그인 ---------- */
+function login(msg){
+  const pw=el.inp("","암호");pw.type="password";pw.autocomplete="off";
+  const m=h("p",{class:"errc"},msg||"");
+  const btn=h("button",{style:"width:100%"},"관리자 입장");
+  const extra=h("div");
+  const go=async()=>{
+    if(!pw.value)return;
+    btn.disabled=true;m.className="sub";m.textContent="불러오는 중… (세트마다 몇 초 걸릴 수 있어요)";
+    let box;
+    try{box=await loadJSON("data/index.enc.json")}
+    catch(e){
+      m.className="errc";m.textContent=e.status===404?"아직 올라간 데이터가 없어요. 처음이라면 아래 버튼으로 새로 시작해요.":"데이터를 불러오지 못했어요.";
+      btn.disabled=false;
+      extra.replaceChildren(h("button",{class:"ghost",onclick:()=>{PW=pw.value;if(PW.length<4){m.textContent="암호를 4자 이상 입력해 주세요.";return}SETS=[];ORIG=[];list()}},"비어 있는 상태로 새로 시작"));
+      return;
+    }
+    try{
+      const man=await decrypt(box,pw.value);
+      const out=[];
+      for(const s of man.sets)out.push({file:s.file,data:await decrypt(await loadJSON(s.file),pw.value)});
+      PW=pw.value;SETS=out;ORIG=out.map(s=>s.file);list();
+    }catch(e){m.className="errc";m.textContent="암호가 틀렸거나 파일을 읽지 못했어요.";pw.value="";btn.disabled=false}
+  };
+  btn.onclick=go;pw.addEventListener("keydown",e=>{if(e.key==="Enter")go()});
+  show(h("h1",{},"🛠 PMTC 관리자"),h("div",{class:"card"},h("p",{class:"sub"},"사이트 암호를 입력하면 지금 올라가 있는 문제를 불러와요."),pw,btn,m,extra));
+}
+
+/* ---------- 세트 목록 ---------- */
+function list(){
+  const cards=SETS.map((s,i)=>{
+    const d=s.data;let armed=false;
+    const del=h("button",{class:"ghost sm errc"},"삭제");
+    del.onclick=()=>{if(!armed){armed=true;del.textContent="한 번 더 누르면 삭제";setTimeout(()=>{armed=false;del.textContent="삭제"},3000);return}SETS.splice(i,1);list()};
+    return h("div",{class:"card between"},
+      h("div",{},h("div",{class:"cat"},d.topic),h("b",{},d.title),h("div",{class:"sub"},describe(d))),
+      h("div",{class:"row"},h("button",{class:"sm",onclick:()=>edit(s)},"편집"),del));
+  });
+  show(h("h1",{},"🛠 PMTC 관리자"),
+    cards.length?cards:h("div",{class:"card sub"},"세트가 없어요. 아래에서 새 세트를 만드세요."),
+    h("div",{class:"row"},h("button",{class:"ghost",onclick:newSet},"+ 새 세트"),h("button",{onclick:publish},"저장하고 올리기 →")));
+}
+function newSet(){
+  let mode="bank",topic=TOPICS[0];
+  const title=el.inp("","세트 이름 (예: 1주차 문제)");
+  const modeBox=h("div",{class:"row"});
+  const draw=()=>modeBox.replaceChildren(...[["bank","문제은행 (객관식·주관식·서술형)"],["terms","용어 목록 (주관식·서술형 자동 출제)"]].map(([k,t])=>h("button",{class:"chip"+(mode===k?" on":""),onclick:()=>{mode=k;draw()}},t)));
+  draw();
+  const msg=h("div",{class:"errc sub"});
+  show(h("h1",{},"새 세트"),h("div",{class:"card"},
+    fld("주제",el.sel(TOPICS.map(t=>[t,t]),topic,v=>topic=v)),fld("세트 이름",title),h("label",{class:"f"},"종류"),modeBox,
+    h("div",{class:"row",style:"margin-top:10px"},
+      h("button",{onclick:()=>{
+        if(!title.value.trim()){msg.textContent="세트 이름을 입력해 주세요.";return}
+        const s={file:null,data:mode==="terms"?{topic,title:title.value.trim(),mode:"terms",terms:[]}:{topic,title:title.value.trim(),mode:"bank",questions:[]}};
+        SETS.push(s);edit(s);
+      }},"만들기"),h("button",{class:"ghost",onclick:list},"취소")),msg));
+}
+
+/* ---------- 세트 편집 ---------- */
+function edit(s){
+  const d=s.data,isT=!!d.terms,arr=isT?d.terms:d.questions;
+  let q="",limit=40;
+  const formBox=h("div"),listBox=h("div"),cnt=h("span",{class:"sub"});
+  const label=x=>isT?"용어":({mc:"객관식",short:"주관식",essay:"서술형",pic:"그림"}[qType(x)]+(x.cat?" · "+x.cat:""));
+  const summary=x=>isT?x.t+" — "+x.d:x.q+"  →  "+(qType(x)==="essay"?x.m:x.a);
+  const draw=()=>{
+    const f=norm(q);
+    const rows=arr.map((x,i)=>({x,i})).filter(({x})=>!f||norm(isT?x.t+x.d:x.q+x.a+(x.cat||"")).includes(f));
+    cnt.textContent=rows.length+" / "+arr.length+"개";
+    listBox.replaceChildren(...[...rows.slice(0,limit).map(({x,i})=>{
+      let armed=false;const del=h("button",{class:"ghost sm errc"},"삭제");
+      del.onclick=()=>{if(!armed){armed=true;del.textContent="확인";setTimeout(()=>{armed=false;del.textContent="삭제"},3000);return}arr.splice(i,1);draw()};
+      return h("div",{class:"card between",style:"padding:10px 12px"},
+        h("div",{style:"min-width:0;flex:1"},h("div",{class:"cat"},(i+1)+". "+label(x)),h("div",{class:"clip"},summary(x))),
+        h("div",{class:"row"},h("button",{class:"ghost sm",onclick:()=>openForm(i)},"수정"),del));
+    }),rows.length>limit?h("button",{class:"ghost",onclick:()=>{limit+=40;draw()}},"더 보기 ("+(rows.length-limit)+"개 남음)"):null].filter(Boolean));
+  };
+  function openForm(i){
+    const cur=i>=0?arr[i]:null;
+    let kind=isT?"term":cur?qType(cur):"mc";
+    const render=()=>{
+      const F={};let fields;
+      if(kind==="term"){F.t=el.inp(cur&&cur.t,"용어");F.d=el.ta(cur&&cur.d,"설명");F.k=el.inp(cur&&cur.k,"핵심 키워드 (쉼표로 구분)");
+        fields=[fld("용어",F.t),fld("설명",F.d),fld("핵심 키워드",F.k)]}
+      else if(kind==="mc"){F.cat=el.inp(cur&&cur.cat,"분야 (선택)");F.q=el.ta(cur&&cur.q,"문제");F.a=el.inp(cur&&cur.a,"정답");F.w=el.ta(cur&&(cur.w||[]).join("\n"),"오답 풀 — 한 줄에 하나씩, 5개 이상 권장");F.e=el.inp(cur&&cur.e,"해설 (선택)");
+        fields=[fld("분야",F.cat),fld("문제",F.q),fld("정답",F.a),fld("오답 풀 (한 줄에 하나)",F.w),fld("해설",F.e)]}
+      else if(kind==="short"){F.q=el.ta(cur&&cur.q,"문제");F.a=el.inp(Array.isArray(cur&&cur.a)?cur.a.join(" / "):cur&&cur.a,"정답");F.e=el.inp(cur&&cur.e,"해설 (선택)");
+        fields=[fld("문제",F.q),fld("정답 (여러 정답은 / 로 구분)",F.a),fld("해설",F.e)]}
+      else if(kind==="essay"){F.q=el.ta(cur&&cur.q,"문제");F.m=el.ta(cur&&cur.m,"모범답안");F.k=el.inp(Array.isArray(cur&&cur.k)?cur.k.join(", "):cur&&cur.k,"핵심 키워드 (쉼표로 구분)");F.e=el.inp(cur&&cur.e,"해설 (선택)");
+        fields=[fld("문제",F.q),fld("모범답안",F.m),fld("핵심 키워드 (60% 이상 포함하면 정답 처리)",F.k),fld("해설",F.e)]}
+      else{F.q=el.ta(cur.q,"문제");F.a=el.inp(cur.a,"정답");F.al=el.inp((cur.alias||[]).join(", "),"인정할 다른 표기");
+        fields=[h("div",{class:"sub"},"이미지: "+cur.img+" (이미지는 여기서 바꿀 수 없어요)"),fld("문제",F.q),fld("정답",F.a),fld("인정할 다른 표기 (쉼표로 구분)",F.al)]}
+      const msg=h("div",{class:"errc sub"});
+      const collect=()=>{
+        const v=k=>F[k].value.trim();
+        if(kind==="term"){if(!v("t")||!v("d"))throw new Error("용어와 설명을 입력해 주세요.");return{t:v("t"),d:v("d"),k:v("k")}}
+        if(!v("q"))throw new Error("문제를 입력해 주세요.");
+        if(kind==="mc"){
+          if(!v("a"))throw new Error("정답을 입력해 주세요.");
+          const w=[];lines(F.w.value).forEach(x=>{if(x!==v("a")&&!w.includes(x))w.push(x)});
+          if(w.length<2)throw new Error("오답을 2개 이상 입력해 주세요. (5지선다까지 쓰려면 4개 이상)");
+          const o={t:"mc",q:v("q"),a:v("a"),w};if(v("cat"))o.cat=v("cat");if(v("e"))o.e=v("e");return o;
+        }
+        if(kind==="short"){if(!v("a"))throw new Error("정답을 입력해 주세요.");const o={t:"short",q:v("q"),a:v("a")};if(v("e"))o.e=v("e");return o}
+        if(kind==="essay"){if(!v("m"))throw new Error("모범답안을 입력해 주세요.");const o={t:"essay",q:v("q"),m:v("m"),k:csv(F.k.value)};if(v("e"))o.e=v("e");return o}
+        if(!v("a"))throw new Error("정답을 입력해 주세요.");
+        return{...cur,q:v("q"),a:v("a"),alias:[v("a")].concat(csv(F.al.value).filter(x=>x!==v("a")))};
+      };
+      const kinds=(i<0&&!isT)?h("div",{class:"row",style:"margin-bottom:8px"},[["mc","객관식"],["short","주관식"],["essay","서술형"]].map(([k,t])=>h("button",{class:"chip"+(kind===k?" on":""),onclick:()=>{kind=k;render()}},t))):null;
+      formBox.replaceChildren(h("div",{class:"card"},h("h2",{style:"margin-top:0"},i>=0?"수정":"새로 추가"),kinds,fields,
+        h("div",{class:"row"},h("button",{onclick:()=>{try{const o=collect();if(i>=0)arr[i]=o;else arr.push(o);formBox.replaceChildren();draw()}catch(e){msg.textContent=e.message}}},"저장"),
+          h("button",{class:"ghost",onclick:()=>formBox.replaceChildren()},"취소")),msg));
+      window.scrollTo(0,0);
+    };
+    render();
+  }
+  /* 붙여넣기로 한꺼번에 추가 */
+  const bulk=el.ta("","여기에 붙여넣기"),bmsg=h("div",{class:"sub"});
+  const fmt=isT?"용어|설명|키워드1,키워드2":"분야|문제|정답|오답1~오답2~오답3   (객관식)\n주관|문제|정답(여러 개는 /)|해설\n서술|문제|모범답안|키워드1,키워드2";
+  const addBulk=()=>{
+    try{
+      const rows=lines(bulk.value);if(!rows.length)throw new Error("붙여넣은 내용이 없어요.");
+      const add=rows.map((l,n)=>{
+        const p=l.split("|").map(x=>x.trim());
+        const bad=()=>new Error((n+1)+"번째 줄 형식을 확인해 주세요.");
+        if(isT){if(p.length<2||!p[0]||!p[1])throw bad();return{t:p[0],d:p[1],k:p[2]||""}}
+        if(p[0]==="주관"){if(!p[1]||!p[2])throw bad();return{t:"short",q:p[1],a:p[2],...(p[3]?{e:p[3]}:{})}}
+        if(p[0]==="서술"){if(!p[1]||!p[2])throw bad();return{t:"essay",q:p[1],m:p[2],k:csv(p[3])}}
+        if(p.length<4||!p[1]||!p[2])throw bad();
+        const w=[];p[3].split("~").map(x=>x.trim()).forEach(x=>{if(x&&x!==p[2]&&!w.includes(x))w.push(x)});
+        if(w.length<2)throw new Error((n+1)+"번째 줄: 오답이 2개 이상 필요해요.");
+        return{t:"mc",...(p[0]?{cat:p[0]}:{}),q:p[1],a:p[2],w};
+      });
+      add.forEach(x=>arr.push(x));bulk.value="";bmsg.className="sub okc";bmsg.textContent=add.length+"개를 추가했어요.";draw();
+    }catch(e){bmsg.className="sub errc";bmsg.textContent="⚠ "+e.message}
+  };
+  const search=el.inp("","검색 (문제, 정답, 분야)");search.oninput=()=>{q=search.value;limit=40;draw()};
+  draw();
+  show(h("div",{class:"row"},h("button",{class:"ghost",onclick:list},"← 세트 목록")),
+    h("h1",{style:"margin-top:14px"},"세트 편집"),
+    h("div",{class:"card"},fld("주제",el.sel(TOPICS.map(t=>[t,t]),TOPICS.includes(d.topic)?d.topic:TOPICS[0],v=>d.topic=v)),fld("세트 이름",(()=>{const i=el.inp(d.title);i.oninput=()=>d.title=i.value.trim();return i})())),
+    h("div",{class:"between",style:"margin:6px 0 10px"},h("h2",{style:"margin:0"},isT?"용어 목록":"문제 목록"),h("button",{class:"sm",onclick:()=>openForm(-1)},"+ 하나 추가")),
+    formBox,search,cnt,h("div",{style:"height:8px"}),listBox,
+    h("details",{},h("summary",{},"붙여넣기로 한꺼번에 추가"),h("div",{class:"card"},h("pre",{},fmt),bulk,h("button",{onclick:addBulk},"목록에 추가"),bmsg)),
+    h("div",{class:"row",style:"margin-top:14px"},h("button",{onclick:list},"편집 끝 · 목록으로")));
+}
+
+/* ---------- 저장 / 올리기 ---------- */
+async function buildFiles(pw){
+  const te=new TextEncoder(),used=new Set(SETS.map(s=>s.file).filter(Boolean)),files=[],man=[];
+  for(const s of SETS){
+    let path=s.file;
+    if(!path){let n=1;do{path="data/set"+n+".enc.json";n++}while(used.has(path));used.add(path)}
+    files.push({name:path,data:te.encode(JSON.stringify(await encrypt(s.data,pw))),set:s});
+    man.push({topic:s.data.topic,title:s.data.title,file:path,info:describe(s.data)});
+  }
+  files.push({name:"data/index.enc.json",data:te.encode(JSON.stringify(await encrypt({v:1,sets:man},pw)))});
+  return files;
+}
+function checkSets(){
+  if(!SETS.length)return"세트가 하나도 없어요.";
+  for(const s of SETS){
+    const d=s.data,n=(d.terms||d.questions||[]).length;
+    if(!d.title)return"제목이 빈 세트가 있어요.";
+    if(!n)return"'"+d.title+"' 세트가 비어 있어요. 문제를 추가하거나 세트를 삭제해 주세요.";
+  }
+  return"";
+}
+function publish(){
+  const err=checkSets();if(err){alert(err);return}
+  const pw=el.inp(PW,"암호");pw.type="password";
+  const repo=el.inp("tmdgh323/PMTC_Test","소유자/저장소"),branch=el.inp("main","브랜치"),token=el.inp("","GitHub 토큰");token.type="password";token.autocomplete="off";
+  const msg=h("div",{class:"sub",style:"margin-top:8px"}),dl=h("div");
+  const say=(t,c)=>{msg.className="sub "+(c||"");msg.textContent=t};
+  const pass=()=>{if(pw.value.length<4){say("암호를 4자 이상 입력해 주세요.","errc");return null}return pw.value};
+  const zipBtn=h("button",{onclick:async()=>{
+    const p=pass();if(!p)return;say("암호화하는 중…");
+    try{
+      const files=await buildFiles(p),a=h("a",{class:"btn",download:"PMTC_data.zip",href:URL.createObjectURL(makeZip(files))},"PMTC_data.zip 받기");
+      dl.replaceChildren(a,h("p",{class:"sub"},"압축을 풀면 나오는 data 폴더를 GitHub 저장소에 올리세요. (Add file → Upload files)"));
+      say("완료!","okc");
+    }catch(e){say("⚠ "+e.message,"errc")}
+  }},"암호화해서 zip 받기");
+  const ghBtn=h("button",{onclick:async()=>{
+    const p=pass();if(!p)return;
+    if(!/^[\w.-]+\/[\w.-]+$/.test(repo.value.trim())){say("저장소는 '소유자/저장소' 형태로 입력해 주세요.","errc");return}
+    if(!token.value.trim()){say("GitHub 토큰을 입력해 주세요.","errc");return}
+    ghBtn.disabled=true;
+    try{
+      const R=repo.value.trim(),B=branch.value.trim()||"main",T=token.value.trim();
+      const api=async(method,path,body)=>fetch("https://api.github.com/repos/"+R+"/contents/"+path+(method==="GET"?"?ref="+encodeURIComponent(B):""),{method,headers:{Authorization:"Bearer "+T,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"},body:body?JSON.stringify(body):undefined});
+      const fail=r=>{const e=new Error(r.status===401?"토큰이 올바르지 않거나 만료됐어요.":(r.status===403||r.status===404)?"저장소 이름, 브랜치, 토큰 권한(Contents: Read and write)을 확인해 주세요.":r.status===409||r.status===422?"저장소 내용이 바뀌어서 충돌했어요. 새로고침 후 다시 시도해 주세요.":"GitHub 오류 ("+r.status+")");return e};
+      const shaOf=async path=>{const g=await api("GET",path);if(g.status===404)return undefined;if(!g.ok)throw fail(g);return(await g.json()).sha};
+      say("암호화하는 중…");
+      const files=await buildFiles(p);
+      const order=files.filter(f=>f.name!=="data/index.enc.json").concat(files.filter(f=>f.name==="data/index.enc.json"));
+      for(let i=0;i<order.length;i++){
+        say("올리는 중… ("+(i+1)+"/"+order.length+") "+order[i].name);
+        const body={message:"update "+order[i].name,content:toB64(order[i].data),branch:B},sha=await shaOf(order[i].name);
+        if(sha)body.sha=sha;
+        const r=await api("PUT",order[i].name,body);if(!r.ok)throw fail(r);
+      }
+      const keep=new Set(files.map(f=>f.name));
+      for(const old of ORIG.filter(x=>!keep.has(x))){
+        say("지운 세트 정리 중… "+old);
+        const sha=await shaOf(old);if(!sha)continue;
+        const r=await api("DELETE",old,{message:"delete "+old,sha,branch:B});if(!r.ok)throw fail(r);
+      }
+      files.forEach(f=>{if(f.set)f.set.file=f.name});
+      ORIG=files.map(f=>f.name);PW=p;
+      say("✅ 올렸어요! 사이트에 반영되기까지 1~2분 걸려요.","okc");
+    }catch(e){say("⚠ "+e.message,"errc")}
+    ghBtn.disabled=false;
+  }},"GitHub에 바로 올리기");
+  show(h("div",{class:"row"},h("button",{class:"ghost",onclick:list},"← 세트 목록")),h("h1",{style:"margin-top:14px"},"저장하고 올리기"),
+    h("div",{class:"card"},h("h2",{style:"margin-top:0"},"세트 "+SETS.length+"개"),
+      h("div",{class:"sub"},SETS.map(s=>s.data.topic+" · "+s.data.title).join("\n"),)),
+    h("div",{class:"card"},fld("암호 (친구들이 입력하는 암호예요. 바꾸면 새 암호가 적용돼요)",pw),
+      h("div",{class:"sub"},"암호를 바꾸면 친구들에게 새 암호를 알려줘야 해요.")),
+    h("div",{class:"card"},h("h2",{style:"margin-top:0"},"방법 1. 직접 올리기"),h("p",{class:"sub"},"암호화된 파일을 받아서 GitHub에 올려요. 토큰이 필요 없어요."),zipBtn,dl),
+    h("div",{class:"card"},h("h2",{style:"margin-top:0"},"방법 2. 여기서 바로 올리기"),
+      h("p",{class:"sub"},"토큰은 이 화면에서만 쓰고 저장하지 않아요. 새로고침하면 사라져요."),
+      fld("저장소",repo),fld("브랜치",branch),fld("GitHub 토큰",token),ghBtn,
+      h("details",{},h("summary",{},"토큰 만드는 법"),h("pre",{},"1. GitHub 오른쪽 위 프로필 → Settings\n2. 맨 아래 Developer settings → Personal access tokens → Fine-grained tokens\n3. Generate new token\n4. Expiration: 30일 정도로 짧게\n5. Repository access: Only select repositories → PMTC_Test\n6. Permissions → Repository permissions → Contents: Read and write\n7. Generate token → 나온 값을 복사해서 위 칸에 붙여넣기\n※ 토큰은 비밀번호처럼 다른 사람에게 보여주지 마세요."))),
+    msg);
+}
+
+login();
+</script>
+</body>
+</html>

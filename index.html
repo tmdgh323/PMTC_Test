@@ -211,7 +211,8 @@ function termEssay(x){
   const k=String(x.k||"").split(/[,;\uff0c]/).map(s=>s.trim()).filter(Boolean);
   let kn=k,need=0.6;
   if(!k.length){kn=Array.from(new Set(x.d.split(/[\s,.]+/).map(norm).filter(v=>v.length>=2)));need=0.5}
-  return{t:"essay",cat:"",q:"다음 용어를 설명하시오.\n"+x.t,m:x.d,kshow:k,kn,need,e:""};
+  const full=(Array.isArray(x.f)?x.f:String(x.f||"").split("/")).map(v=>String(v).trim()).filter(Boolean);
+  return{t:"essay",cat:"",q:"다음 용어를 설명하시오.\n"+x.t+(full.length?" (풀네임 써도 정답)":""),m:x.d,kshow:k,kn,need,full,e:""};
 }
 function start(){
   let items;
@@ -275,6 +276,8 @@ function isOk(o,i){
   if(o.t==="mc")return v===o.a;
   if(o.t==="short"||o.t==="pic"){const a=norm(v);return !!a&&o.accepts.some(x=>norm(x)===a)}
   if(mark[i]!==undefined)return mark[i];
+  const full=o.full||[];
+  if(full.length&&full.some(f=>norm(v).includes(norm(f))))return true;
   if(!norm(v)||!o.kn.length)return false;
   return hits(o,i)/o.kn.length>=o.need;
 }
@@ -296,6 +299,7 @@ function result(f){
       body=[h("div",{class:"opt "+(good?"ok":"bad")+" pre"},"내 답안: "+(mine||"(비어 있음)")),
         h("div",{class:"opt ok pre"},"✓ 모범답안: "+o.m),
         o.kshow.length?h("div",{class:"sub"},"키워드 "+hits(o,i)+"/"+o.kn.length+" 포함: "+o.kshow.join(", ")):null,
+        (o.full&&o.full.length)?h("div",{class:"sub"},"풀네임을 써도 정답: "+o.full.join(" / ")):null,
         h("div",{class:"sub",style:"margin-top:6px"},"직접 판정할 수 있어요"),r];
     }else{
       body=[h("div",{class:"opt "+(good?"ok":"bad")},"내 답: "+(mine||"(비어 있음)")),h("div",{class:"opt ok"},"✓ 정답: "+o.show)];

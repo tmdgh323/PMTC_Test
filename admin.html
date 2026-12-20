@@ -189,7 +189,8 @@ function edit(s){
     const render=()=>{
       const F={};let fields;
       if(kind==="term"){F.t=el.inp(cur&&cur.t,"용어");F.d=el.ta(cur&&cur.d,"설명");F.k=el.inp(cur&&cur.k,"핵심 키워드 (쉼표로 구분)");
-        fields=[fld("용어",F.t),fld("설명",F.d),fld("핵심 키워드",F.k)]}
+        F.f=el.inp(cur&&(Array.isArray(cur.f)?cur.f.join(" / "):cur.f),"풀네임 (선택)");
+        fields=[fld("용어",F.t),fld("설명",F.d),fld("핵심 키워드",F.k),fld("풀네임 (서술형에서 이걸 써도 정답이에요. 표기가 여러 개면 / 로 구분)",F.f)]}
       else if(kind==="mc"){F.cat=el.inp(cur&&cur.cat,"분야 (선택)");F.q=el.ta(cur&&cur.q,"문제");F.a=el.inp(cur&&cur.a,"정답");F.w=el.ta(cur&&(cur.w||[]).join("\n"),"오답 풀 — 한 줄에 하나씩, 5개 이상 권장");F.e=el.inp(cur&&cur.e,"해설 (선택)");
         fields=[fld("분야",F.cat),fld("문제",F.q),fld("정답",F.a),fld("오답 풀 (한 줄에 하나)",F.w),fld("해설",F.e)]}
       else if(kind==="short"){F.q=el.ta(cur&&cur.q,"문제");F.a=el.inp(Array.isArray(cur&&cur.a)?cur.a.join(" / "):cur&&cur.a,"정답");F.e=el.inp(cur&&cur.e,"해설 (선택)");
@@ -201,7 +202,7 @@ function edit(s){
       const msg=h("div",{class:"errc sub"});
       const collect=()=>{
         const v=k=>F[k].value.trim();
-        if(kind==="term"){if(!v("t")||!v("d"))throw new Error("용어와 설명을 입력해 주세요.");return{t:v("t"),d:v("d"),k:v("k")}}
+        if(kind==="term"){if(!v("t")||!v("d"))throw new Error("용어와 설명을 입력해 주세요.");const o={t:v("t"),d:v("d"),k:v("k")};if(v("f"))o.f=v("f");return o}
         if(!v("q"))throw new Error("문제를 입력해 주세요.");
         if(kind==="mc"){
           if(!v("a"))throw new Error("정답을 입력해 주세요.");
@@ -224,14 +225,14 @@ function edit(s){
   }
   /* 붙여넣기로 한꺼번에 추가 */
   const bulk=el.ta("","여기에 붙여넣기"),bmsg=h("div",{class:"sub"});
-  const fmt=isT?"용어|설명|키워드1,키워드2":"분야|문제|정답|오답1~오답2~오답3   (객관식)\n주관|문제|정답(여러 개는 /)|해설\n서술|문제|모범답안|키워드1,키워드2";
+  const fmt=isT?"용어|설명|키워드1,키워드2|풀네임(선택)":"분야|문제|정답|오답1~오답2~오답3   (객관식)\n주관|문제|정답(여러 개는 /)|해설\n서술|문제|모범답안|키워드1,키워드2";
   const addBulk=()=>{
     try{
       const rows=lines(bulk.value);if(!rows.length)throw new Error("붙여넣은 내용이 없어요.");
       const add=rows.map((l,n)=>{
         const p=l.split("|").map(x=>x.trim());
         const bad=()=>new Error((n+1)+"번째 줄 형식을 확인해 주세요.");
-        if(isT){if(p.length<2||!p[0]||!p[1])throw bad();return{t:p[0],d:p[1],k:p[2]||""}}
+        if(isT){if(p.length<2||!p[0]||!p[1])throw bad();return{t:p[0],d:p[1],k:p[2]||"",...(p[3]?{f:p[3]}:{})}}
         if(p[0]==="주관"){if(!p[1]||!p[2])throw bad();return{t:"short",q:p[1],a:p[2],...(p[3]?{e:p[3]}:{})}}
         if(p[0]==="서술"){if(!p[1]||!p[2])throw bad();return{t:"essay",q:p[1],m:p[2],k:csv(p[3])}}
         if(p.length<4||!p[1]||!p[2])throw bad();

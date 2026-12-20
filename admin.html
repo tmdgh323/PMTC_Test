@@ -275,6 +275,17 @@ function checkSets(){
   }
   return"";
 }
+function mkApi(R,B,T){
+  const api=async(method,path,body)=>fetch("https://api.github.com/repos/"+R+"/contents/"+path+(method==="GET"?"?ref="+encodeURIComponent(B):""),{method,headers:{Authorization:"Bearer "+T,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"},body:body?JSON.stringify(body):undefined});
+  const fail=r=>new Error(r.status===401?"토큰이 올바르지 않거나 만료됐어요.":(r.status===403||r.status===404)?"저장소 이름, 브랜치, 토큰 권한(Contents: Read and write)을 확인해 주세요.":r.status===409||r.status===422?"저장소 내용이 바뀌어서 충돌했어요. 새로고침 후 다시 시도해 주세요.":"GitHub 오류 ("+r.status+")");
+  const shaOf=async path=>{const g=await api("GET",path);if(g.status===404)return undefined;if(!g.ok)throw fail(g);return(await g.json()).sha};
+  return{api,fail,shaOf};
+}
+function siteTarget(n){
+  if(["index.html","admin.html","encrypt.html"].includes(n))return n;
+  if(/^[\w.-]+\.(png|jpe?g|webp|gif)$/i.test(n))return"img/"+n;
+  return"";
+}
 function publish(){
   const err=checkSets();if(err){alert(err);return}
   const pw=el.inp(PW,"암호");pw.type="password";
@@ -297,9 +308,7 @@ function publish(){
     ghBtn.disabled=true;
     try{
       const R=repo.value.trim(),B=branch.value.trim()||"main",T=token.value.trim();
-      const api=async(method,path,body)=>fetch("https://api.github.com/repos/"+R+"/contents/"+path+(method==="GET"?"?ref="+encodeURIComponent(B):""),{method,headers:{Authorization:"Bearer "+T,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"},body:body?JSON.stringify(body):undefined});
-      const fail=r=>{const e=new Error(r.status===401?"토큰이 올바르지 않거나 만료됐어요.":(r.status===403||r.status===404)?"저장소 이름, 브랜치, 토큰 권한(Contents: Read and write)을 확인해 주세요.":r.status===409||r.status===422?"저장소 내용이 바뀌어서 충돌했어요. 새로고침 후 다시 시도해 주세요.":"GitHub 오류 ("+r.status+")");return e};
-      const shaOf=async path=>{const g=await api("GET",path);if(g.status===404)return undefined;if(!g.ok)throw fail(g);return(await g.json()).sha};
+      const {api,fail,shaOf}=mkApi(R,B,T);
       say("암호화하는 중…");
       const files=await buildFiles(p);
       const order=files.filter(f=>f.name!=="data/index.enc.json").concat(files.filter(f=>f.name==="data/index.enc.json"));
@@ -321,6 +330,34 @@ function publish(){
     }catch(e){say("⚠ "+e.message,"errc")}
     ghBtn.disabled=false;
   }},"GitHub에 바로 올리기");
+  const fileIn=h("input",{type:"file",multiple:"multiple",accept:".html,.png,.jpg,.jpeg,.webp,.gif"});
+  const fmsg=h("div",{class:"sub",style:"margin-top:8px;white-space:pre-wrap"});
+  const fsay=(t,c)=>{fmsg.className="sub "+(c||"");fmsg.textContent=t};
+  const fileBtn=h("button",{onclick:async()=>{
+    const fl=[...fileIn.files];
+    if(!fl.length){fsay("올릴 파일을 골라 주세요.","errc");return}
+    if(!/^[\w.-]+\/[\w.-]+$/.test(repo.value.trim())){fsay("위 방법 2의 저장소 칸을 '소유자/저장소' 형태로 입력해 주세요.","errc");return}
+    if(!token.value.trim()){fsay("위 방법 2의 GitHub 토큰 칸에 토큰을 입력해 주세요.","errc");return}
+    const plan=[],bad=[];
+    fl.forEach(f=>{const nm=f.name.replace(/\s*\(\d+\)(?=\.\w+$)/,""),t=siteTarget(nm);if(t)plan.push({f,path:t,nm});else bad.push(f.name)});
+    if(bad.length){fsay("올릴 수 없는 파일이에요: "+bad.join(", ")+"\n올릴 수 있는 파일은 index.html, admin.html, encrypt.html, 이미지(png/jpg 등)뿐이에요. 문제 JSON 파일은 여기서 올리지 않아요.","errc");return}
+    if(new Set(plan.map(x=>x.path)).size!==plan.length){fsay("같은 이름의 파일이 두 번 선택됐어요. 하나만 남겨 주세요.","errc");return}
+    fileBtn.disabled=true;
+    try{
+      const {api,fail,shaOf}=mkApi(repo.value.trim(),branch.value.trim()||"main",token.value.trim());
+      for(let i=0;i<plan.length;i++){
+        const x=plan[i];fsay("올리는 중… ("+(i+1)+"/"+plan.length+") "+x.path);
+        const buf=new Uint8Array(await x.f.arrayBuffer());
+        if(/\.html$/.test(x.path)){const head=new TextDecoder().decode(buf.subarray(0,300)).toLowerCase();if(!head.includes("<!doctype html")&&!head.includes("<html"))throw new Error(x.f.name+": HTML 파일이 아닌 것 같아요.")}
+        const body={message:"update "+x.path,content:toB64(buf),branch:branch.value.trim()||"main"},sha=await shaOf(x.path);
+        if(sha)body.sha=sha;
+        const r=await api("PUT",x.path,body);if(!r.ok)throw fail(r);
+      }
+      fsay("✅ "+plan.map(x=>x.path).join(", ")+" 올렸어요. 1~2분 뒤 사이트에 반영돼요.","okc");
+      try{fileIn.value=""}catch(e){}
+    }catch(e){fsay("⚠ "+e.message,"errc")}
+    fileBtn.disabled=false;
+  }},"선택한 파일 올리기");
   show(h("div",{class:"row"},h("button",{class:"ghost",onclick:list},"← 세트 목록")),h("h1",{style:"margin-top:14px"},"저장하고 올리기"),
     h("div",{class:"card"},h("h2",{style:"margin-top:0"},"세트 "+SETS.length+"개"),
       h("div",{class:"sub"},SETS.map(s=>s.data.topic+" · "+s.data.title).join("\n"),)),
@@ -331,6 +368,10 @@ function publish(){
       h("p",{class:"sub"},"토큰은 이 화면에서만 쓰고 저장하지 않아요. 새로고침하면 사라져요."),
       fld("저장소",repo),fld("브랜치",branch),fld("GitHub 토큰",token),ghBtn,
       h("details",{},h("summary",{},"토큰 만드는 법"),h("pre",{},"1. GitHub 오른쪽 위 프로필 → Settings\n2. 맨 아래 Developer settings → Personal access tokens → Fine-grained tokens\n3. Generate new token\n4. Expiration: 30일 정도로 짧게\n5. Repository access: Only select repositories → PMTC_Test\n6. Permissions → Repository permissions → Contents: Read and write\n7. Generate token → 나온 값을 복사해서 위 칸에 붙여넣기\n※ 토큰은 비밀번호처럼 다른 사람에게 보여주지 마세요."))),
+    h("div",{class:"card"},h("h2",{style:"margin-top:0"},"방법 3. 사이트 파일 올리기 (index.html, admin.html 등)"),
+      h("p",{class:"sub"},"폰이나 컴퓨터에 받아 둔 사이트 파일을 골라서 올려요. 위 방법 2의 저장소, 브랜치, 토큰 칸을 같이 써요. 올릴 수 있는 파일은 index.html, admin.html, encrypt.html, 이미지(png/jpg 등)뿐이고, 이름이 같은 기존 파일은 덮어써져요."),
+      fileIn,fileBtn,fmsg,
+      h("p",{class:"sub"},"admin.html을 올리면 이 관리자 페이지 자체가 바뀌어요. 잘못된 파일을 올려서 안 열리면 GitHub 웹에서 이전 버전으로 되돌릴 수 있어요.")),
     msg);
 }
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>PMTC 테스트</title>
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--sub:#6a7280;--line:#dfe3e8;--pri:#2557d6;--ok:#16824a;--okbg:#e4f5ec;--no:#c62f2f;--nobg:#fdeaea;color-scheme:light}
@@ -220,7 +220,8 @@ function studyCard(top){
 /* ---------- 홈 / 주제 ---------- */
 function home(){
   const list=TOPICS.filter(t=>!HIDDEN.includes(t)).concat(MAN.some(s=>topicOf(s)==="기타")?["기타"]:[]);
-  show(h("h1",{},"📝 PMTC 테스트"),
+  const pa=progAll(),resume=MAN.filter(s=>pa[s.file]&&!HIDDEN.includes(topicOf(s))).sort((a,b)=>pa[b.file].t-pa[a.file].t).map(s=>progCard(s,home));
+  show(h("h1",{},"📝 PMTC 테스트"),resume,
     h("div",{class:"grid"},list.map(tp=>{
       const n=setsOf(tp).length;
       return h("button",{class:"tbtn",onclick:()=>topic(tp)},h("b",{},tp),h("span",{class:"sub"},n?n+"개 세트":"준비 중"));
@@ -236,6 +237,27 @@ function topic(tp){
       h("div",{},h("b",{},s.title),h("div",{class:"sub"},s.info||"")),
       h("button",{onclick:()=>openSet(s)},"선택"))):h("div",{class:"card sub"},"아직 문제가 없어요."));
 }
+/* ---------- 풀던 문제 이어서 (이 기기에만 저장) ---------- */
+const PK="pmtc_prog";
+function progAll(){try{return JSON.parse(localStorage.getItem(PK)||"{}")||{}}catch(e){return{}}}
+function progPut(f,v){try{const a=progAll();if(v)a[f]=v;else delete a[f];localStorage.setItem(PK,JSON.stringify(a))}catch(e){}}
+function progSave(){if(curSet&&(cur>0||Object.keys(sel).length))progPut(curSet.file,{qs,sel,cur,t:Date.now()})}
+function progCard(s,again){
+  const p=progAll()[s.file];if(!p||!Array.isArray(p.qs)||!p.qs.length)return null;
+  const d=new Date(p.t),z=x=>String(x).padStart(2,"0");
+  return h("div",{class:"card",style:"border-color:var(--pri)"},h("b",{},"▶ 풀던 문제가 있어요"),
+    h("div",{class:"sub"},topicOf(s)+" · "+s.title),
+    h("div",{class:"sub"},p.qs.length+"문제 중 "+Object.keys(p.sel||{}).length+"개 답함 · "+(d.getMonth()+1)+"/"+d.getDate()+" "+z(d.getHours())+":"+z(d.getMinutes())),
+    h("div",{class:"row",style:"margin-top:8px"},h("button",{onclick:()=>progResume(s)},"이어서 풀기"),
+      h("button",{class:"ghost",onclick:()=>{progPut(s.file,null);again()}},"지우기")));
+}
+async function progResume(s){
+  const p=progAll()[s.file];if(!p)return home();
+  curTopic=topicOf(s);
+  if(!await openSet(s))return;
+  qs=p.qs;sel=p.sel||{};mark={};warn=false;cur=Math.min(Math.max(0,p.cur|0),qs.length-1);quiz();
+  if(VIEW==="all"){const f=qs.findIndex((_,i)=>sel[i]===undefined),c=APP.querySelectorAll(".card")[f];if(f>0&&c)window.scrollTo(0,c.getBoundingClientRect().top+window.scrollY-70)}
+}
 async function openSet(s){
   curSet=s;
   show(h("p",{class:"sub"},"불러오는 중…"));
@@ -247,6 +269,7 @@ async function openSet(s){
   if(DATA.questions&&[3,4,5].includes(+DATA.choices))cfg.k=+DATA.choices;
   if(DATA.terms){const kd=DATA.kinds;if(kd==="short"){cfg.n1=Math.min(30,max);cfg.n2=0}else if(kd==="essay"){cfg.n1=0;cfg.n2=Math.min(30,max)}}
   setup();
+  return true;
 }
 
 /* ---------- 시험 설정 ---------- */
@@ -306,12 +329,14 @@ function setup(msg){
       else body.push(h("h2",{},"보기 개수"),chips([[3,"3지선다"],[4,"4지선다"],[5,"5지선다"]],()=>cfg.k,v=>cfg.k=v))}
     body.push(h("h2",{},"풀이 방식"),chips([["all","한 번에 보기"],["one","한 문제씩 보기"]],()=>VIEW,v=>setView(v)));
   }
+  const pc=progCard(curSet,()=>setup());
   const wn=wrongGet();
   if(wn.length)body.unshift(h("div",{class:"card"},
     h("b",{},"📒 오답 노트 "+wn.length+"문제"),h("div",{class:"sub"},"이 세트에서 틀렸던 문제만 모아 풀어요. 맞히면 노트에서 빠져요."),
     h("div",{class:"row",style:"margin-top:8px"},
       h("button",{onclick:()=>run(sh(wn).map(o=>{const c={...o};if(c.opts&&!c.fixed)c.opts=sh(c.opts);return c}))},"오답 노트 풀기"),
       h("button",{class:"ghost",onclick:()=>{if(confirm("이 세트의 오답 노트를 비울까요?")){wrongSave({});setup()}}},"비우기"))));
+  if(pc)body.unshift(pc);
   show(back,h("h1",{style:"margin-top:14px"},curSet.title),body,
     h("div",{style:"height:16px"}),h("button",{class:"big",onclick:start},"시험 시작"),status);
 }
@@ -387,17 +412,21 @@ function quiz(){
   const submit=()=>{
     const un=qs.length-Object.keys(sel).length;
     if(un>0&&!warn){warn=true;submitBtn.textContent="미응답 "+un+"개 · 한 번 더 누르면 제출";return}
-    result("wrong");
+    progPut(curSet.file,null);result("wrong");
   };
-  const setVal=(i,v)=>{v=v.trim();if(v)sel[i]=v;else delete sel[i];reset();upd()};
+  const setVal=(i,v)=>{v=v.trim();if(v)sel[i]=v;else delete sel[i];reset();upd();progSave()};
+  /* 다음 문제도 글로 쓰는 문제면 키보드를 켠 채로 넘어가요 */
+  const move=(d,kb)=>{cur+=d;warn=false;progSave();quiz();if(kb){const x=APP.querySelector(".card input,.card textarea");if(x)x.focus({preventScroll:true})}};
+  const typing=()=>{const a=document.activeElement;return !!a&&(a.tagName==="INPUT"||a.tagName==="TEXTAREA")};
   const mkCard=(o,i)=>{
     let body;
     if(o.t==="mc"){
-      const bs=o.opts.map(t=>h("button",{class:"opt"+(sel[i]===t?" sel":""),onclick:()=>{sel[i]=t;reset();bs.forEach(z=>z.classList.toggle("sel",z.textContent===t));upd()}},t));
+      const bs=o.opts.map(t=>h("button",{class:"opt"+(sel[i]===t?" sel":""),onclick:()=>{sel[i]=t;reset();bs.forEach(z=>z.classList.toggle("sel",z.textContent===t));upd();progSave()}},t));
       body=bs;
     }else{
-      const el=h(o.t==="essay"?"textarea":"input",o.t==="essay"?{placeholder:"설명 입력"}:{type:"text",placeholder:o.t==="pic"?"그림문자 이름을 직접 입력":"정답 입력",autocomplete:"off",autocapitalize:"off"});
+      const el=h(o.t==="essay"?"textarea":"input",o.t==="essay"?{placeholder:"설명 입력"}:{type:"text",placeholder:o.t==="pic"?"그림문자 이름을 직접 입력":"정답 입력",autocomplete:"off",autocapitalize:"off",enterkeyhint:cur===last?"done":"next"});
       el.value=sel[i]||"";el.oninput=e=>setVal(i,e.target.value);body=el;
+      if(VIEW==="one"&&o.t!=="essay"){body=h("form",{onsubmit:e=>{e.preventDefault();setVal(i,el.value);if(cur<last)move(1,true);else el.blur()}},el)}
     }
     return h("div",{class:"card"},h("div",{class:"cat"},(i+1)+"번 · "+KIND(o)),h("p",{class:"q"},o.q),
       o.img?h("img",{class:"pic",src:o.img,alt:"GHS 그림문자"}):null,body);
@@ -411,11 +440,13 @@ function quiz(){
   let body,fix;
   if(VIEW==="one"){
     body=mkCard(qs[cur],cur);
-    const prev=h("button",{class:"ghost",style:"flex:1",onclick:()=>{cur--;warn=false;quiz()}},"← 이전");
+    const prev=h("button",{class:"ghost",style:"flex:1",onclick:()=>move(-1,typing())},"← 이전");
     prev.disabled=cur===0;
     const next=h("button",{class:"big",style:"flex:2"},cur===last?"제출하고 채점":"다음 →");
-    if(cur===last){submitBtn=next;next.onclick=submit}else next.onclick=()=>{cur++;warn=false;quiz()};
-    fix=h("div",{class:"fix"},h("div",{style:"display:flex;gap:8px;max-width:612px;margin:0 auto"},prev,next));
+    if(cur===last){submitBtn=next;next.onclick=submit}else next.onclick=()=>move(1,typing());
+    [prev,next].forEach(b=>b.onmousedown=e=>e.preventDefault());
+    const text=qs[cur].t!=="mc";
+    fix=h("div",{class:text?"nav":"fix"},h("div",{style:"display:flex;gap:8px;max-width:612px;margin:0 auto"},prev,next));
   }else{
     body=qs.map((o,i)=>mkCard(o,i));
     submitBtn=h("button",{class:"big",onclick:submit},"제출하고 채점");
@@ -424,6 +455,18 @@ function quiz(){
   show(h("div",{class:"bar"},cnt,h("div",{class:"pg",style:"min-width:70px"},pg),toggle,quit),body,fix);
   upd();
 }
+
+/* 키보드가 올라오면 이전/다음 버튼이 키보드 위로 보이게 맞춰요 */
+function navFit(){
+  const n=APP.querySelector(".nav"),v=window.visualViewport;if(!n||!v)return;
+  const a=document.activeElement,kb=a&&APP.contains(a)&&/^(INPUT|TEXTAREA)$/.test(a.tagName);
+  n.style.marginBottom=kb?Math.max(0,window.innerHeight-v.height)+"px":"";
+  if(!kb)return;
+  const over=n.firstChild.getBoundingClientRect().bottom+10-(v.offsetTop+v.height);
+  if(over>0)window.scrollBy(0,over);
+}
+if(window.visualViewport)visualViewport.addEventListener("resize",navFit);
+document.addEventListener("focusin",()=>setTimeout(navFit,60));
 
 /* ---------- 채점 ---------- */
 function hits(o,i){const a=norm(sel[i]);return o.kn.filter(w=>a.includes(norm(w))).length}

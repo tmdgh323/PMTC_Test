@@ -96,6 +96,55 @@ const el={
   ta:(v,ph)=>{const e=h("textarea",{placeholder:ph||""});e.value=v==null?"":v;return e},
   sel:(opts,v,fn)=>{const e=h("select",{onchange:fn?()=>fn(e.value):null},opts.map(o=>h("option",{value:o[0]},o[1])));e.value=v;return e}
 };
+
+/* ---------- 문제 + 정답표 붙여넣기 파서 ---------- */
+function splitOpts(t){
+  const pos=[];let from=0;
+  for(let k=1;k<=9;k++){
+    const re=new RegExp("(^|\\s)"+k+"\\.\\s*","g");re.lastIndex=from;const m=re.exec(t);
+    if(!m)break;const s=m.index+m[1].length;pos.push([s,m.index+m[0].length]);from=m.index+m[0].length;
+  }
+  return pos.map((p,i)=>t.slice(p[1],i+1<pos.length?pos[i+1][0]:t.length).trim());
+}
+function parseQK(text,keyText){
+  const raw=String(text||"").split(/\r?\n/);
+  const qs=[];let cur=null,keyLines=[];
+  raw.forEach((l0,n)=>{
+    const l=l0.trim();if(!l)return;
+    if(/^[\d\s]+$/.test(l)){keyLines.push(l);return}
+    if(/^-\s*/.test(l)&&cur){cur.o.push(l.replace(/^-\s*/,""));cur.style="dash";return}
+    if(/^1\.\s*\S/.test(l)&&cur&&!cur.o.length){
+      if(/\s2\.\s*\S/.test(l)){cur.o=splitOpts(l);cur.style="inline"}else{cur.o=[l.replace(/^1\.\s*/,"")];cur.style="lines"}
+      return;
+    }
+    if(/^[2-9]\.\s*\S/.test(l)&&cur&&cur.style==="lines"&&cur.o.length){cur.o.push(l.replace(/^[2-9]\.\s*/,""));return}
+    if(cur&&!cur.o.length){cur.q+=" "+l;return}
+    cur={q:l,o:[],line:n+1,style:""};qs.push(cur);
+  });
+  qs.forEach(q=>{
+    if(q.style==="dash"){const m=q.q.match(/^(.*?)\s*([1-9])\s*$/);if(m){q.q=m[1].trim();q.emb=+m[2]}}
+  });
+  const keySrc=String(keyText||"").trim()?String(keyText):keyLines.join(" ");
+  const key=keySrc.replace(/[^0-9]/g,"").split("").map(Number);
+  const useKey=key.length>0;
+  const errs=[],warns=[];
+  qs.forEach((q,i)=>{
+    q.ans=useKey?key[i]:q.emb;
+    if(q.o.length<2)errs.push((i+1)+"번 문제 보기를 찾지 못했어요 (원문 "+q.line+"번째 줄): "+q.q.slice(0,30));
+    else if(q.o.length!==4)warns.push((i+1)+"번 문제는 보기가 "+q.o.length+"개예요: "+q.q.slice(0,30));
+    if(q.ans===undefined)errs.push((i+1)+"번 문제의 정답 번호가 없어요.");
+    else if(q.o.length>=2&&(q.ans<1||q.ans>q.o.length))errs.push((i+1)+"번 문제 정답이 '"+q.ans+"'인데 보기는 "+q.o.length+"개예요.");
+  });
+  if(useKey&&key.length!==qs.length){
+    errs.unshift("문제는 "+qs.length+"개인데 정답 숫자는 "+key.length+"개예요.");
+    if(key.length===qs.length+1){
+      const bad=key.map((a,i)=>i).filter(i=>{const q=qs[i],a=key[i];return !q||a<1||a>q.o.length});
+      if(bad.length)warns.unshift("힌트: 정답표 "+(bad[0]+1)+"번째 숫자 '"+key[bad[0]]+"'이(가) 보기 개수를 넘어요. 잘못 들어간 숫자일 수 있어요. 확인해서 정답표를 고쳐 주세요.");
+    }
+  }
+  if(!qs.length)errs.push("문제를 찾지 못했어요.");
+  return{qs,key,useKey,errs,warns};
+}
 const fld=(lb,n)=>h("div",{},h("label",{class:"f"},lb),n);
 async function loadJSON(p){const r=await fetch(p+"?t="+Date.now(),{cache:"no-store"});if(!r.ok){const e=new Error("http "+r.status);e.status=r.status;throw e}return r.json()}
 function describe(o){
@@ -239,6 +288,48 @@ function edit(s){
     };
     render();
   }
+
+  /* 문제 + 정답표 붙여넣기 */
+  let qkBox=null;
+  if(!isT){
+    const qt=el.ta("","문제와 보기를 그대로 붙여넣기\n\n예)\nWAFER의 주 원재료는?\n1.Cu 2.si 3.Fe 4.Cr\n\n맨 아래 줄에 정답 숫자를 써도 돼요 (예: 12313 21324)");
+    qt.style.minHeight="180px";
+    const kt=el.inp("","정답표 (선택) — 예: 12313 21324 34232");
+    let keep=true,res=null;
+    const keepBox=h("div",{class:"row"});
+    const drawKeep=()=>keepBox.replaceChildren(...[[true,"보기 순서 그대로 (섞지 않음)"],[false,"보기 섞기"]].map(([v,t])=>h("button",{class:"chip"+(keep===v?" on":""),onclick:()=>{keep=v;drawKeep()}},t)));
+    drawKeep();
+    const out=h("div",{});
+    const addBtn=h("button",{},"목록에 추가");addBtn.disabled=true;
+    const check=()=>{
+      res=parseQK(qt.value,kt.value);
+      const ok=!res.errs.length;addBtn.disabled=!ok;addBtn.textContent=ok?res.qs.length+"문제 목록에 추가":"목록에 추가";
+      out.replaceChildren(
+        h("div",{class:"sub "+(ok?"okc":"errc"),style:"margin:8px 0"},"문제 "+res.qs.length+"개 · 정답 "+(res.useKey?res.key.length+"개 (정답표)":"문제 줄 끝 숫자 사용")+(ok?" · 확인 완료":" · 고칠 곳 "+res.errs.length+"개")),
+        ...res.errs.map(t=>h("div",{class:"sub errc"},"⚠ "+t)),
+        ...res.warns.map(t=>h("div",{class:"sub"},"• "+t)),
+        h("div",{style:"max-height:320px;overflow:auto;margin-top:8px"},res.qs.map((q,i)=>h("div",{class:"card",style:"padding:8px 10px;margin-bottom:6px"},
+          h("div",{style:"font-size:14px"},(i+1)+". "+q.q),
+          h("div",{class:"sub"},q.o.map((o,j)=>(q.ans===j+1?"✔ ":"")+(j+1)+") "+o).join("   ")))))
+      );
+    };
+    qt.oninput=()=>{addBtn.disabled=true};kt.oninput=()=>{addBtn.disabled=true};
+    addBtn.onclick=()=>{
+      check();if(res.errs.length)return;
+      const add=[];
+      for(const q of res.qs){
+        const a=q.o[q.ans-1];
+        if(keep)add.push({t:"mc",q:q.q,a,o:q.o.slice()});
+        else{const w=q.o.filter(x=>x!==a);if(w.length<2){out.prepend(h("div",{class:"sub errc"},"⚠ '"+q.q.slice(0,30)+"' 는 오답이 1개라 보기 섞기로는 넣을 수 없어요. '보기 순서 그대로'로 넣어 주세요."));return}add.push({t:"mc",q:q.q,a,w})}
+      }
+      add.forEach(x=>arr.push(x));qt.value="";kt.value="";addBtn.disabled=true;
+      out.replaceChildren(h("div",{class:"sub okc"},add.length+"문제를 추가했어요. 저장하고 올리기를 눌러야 사이트에 반영돼요."));draw();
+    };
+    qkBox=h("details",{},h("summary",{},"문제 + 정답표 붙여넣기 (객관식)"),h("div",{class:"card"},
+      h("div",{class:"sub"},"받은 문제를 그대로 붙여넣으세요. 보기는 '1.가 2.나 3.다 4.라' 한 줄, '1. 가' 여러 줄, '- 가' 형식 모두 돼요. 정답은 맨 아래 숫자 줄이나 아래 칸에 넣어요."),
+      qt,fld("정답표 (맨 아래 줄에 썼다면 비워 두세요)",kt),keepBox,
+      h("div",{class:"row",style:"margin-top:8px"},h("button",{class:"ghost",onclick:check},"확인하기"),addBtn),out));
+  }
   /* 붙여넣기로 한꺼번에 추가 */
   const bulk=el.ta("","여기에 붙여넣기"),bmsg=h("div",{class:"sub"});
   const fmt=isT?"용어|설명|키워드1,키워드2|풀네임(선택)":"분야|문제|정답|오답1~오답2~오답3   (객관식, 보기 섞임)\n고정|문제|정답번호|보기1^보기2^보기3^보기4   (객관식, 보기 순서 그대로)\n주관|문제|정답(여러 개는 /)|해설\n서술|문제|모범답안|키워드1,키워드2";
@@ -272,6 +363,7 @@ function edit(s){
       isT?fld("출제 유형 (사용자가 바꿀 수 없어요)",el.sel([["both","주관식 + 서술형 (사용자가 고름)"],["short","주관식만"],["essay","서술형만"]],d.kinds||"both",v=>{if(v==="both")delete d.kinds;else d.kinds=v})):null),
     h("div",{class:"between",style:"margin:6px 0 10px"},h("h2",{style:"margin:0"},isT?"용어 목록":"문제 목록"),h("button",{class:"sm",onclick:()=>openForm(-1)},"+ 하나 추가")),
     formBox,search,cnt,h("div",{style:"height:8px"}),listBox,
+    qkBox,
     h("details",{},h("summary",{},"붙여넣기로 한꺼번에 추가"),h("div",{class:"card"},h("pre",{},fmt),bulk,h("button",{onclick:addBulk},"목록에 추가"),bmsg)),
     h("div",{class:"row",style:"margin-top:14px"},h("button",{onclick:list},"편집 끝 · 목록으로")));
 }

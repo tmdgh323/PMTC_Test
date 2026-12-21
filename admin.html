@@ -331,7 +331,7 @@ function publish(){
     }catch(e){say("⚠ "+e.message,"errc")}
     ghBtn.disabled=false;
   }},"GitHub에 바로 올리기");
-  const fileIn=h("input",{type:"file",multiple:"multiple",accept:".html,.png,.jpg,.jpeg,.webp,.gif"});
+  const fileIn=h("input",{type:"file",multiple:"multiple"});
   const fmsg=h("div",{class:"sub",style:"margin-top:8px;white-space:pre-wrap"});
   const fsay=(t,c)=>{fmsg.className="sub "+(c||"");fmsg.textContent=t};
   const fileBtn=h("button",{onclick:async()=>{

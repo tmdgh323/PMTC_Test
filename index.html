@@ -51,7 +51,7 @@ input[type=number]{width:90px}
 <script>
 "use strict";
 const DEF_TOPICS=["1주차","반도체용어","2주차","반도체 part's","3주차","4주차"];
-let TOPICS=DEF_TOPICS.slice();
+let TOPICS=DEF_TOPICS.slice(),HIDDEN=[];
 const normTopics=t=>{if(!Array.isArray(t))return DEF_TOPICS.slice();const r=t.map(x=>String(x||"").trim()).filter((x,i,a)=>x&&a.indexOf(x)===i);return r.length?r:DEF_TOPICS.slice()};
 const ITER=250000;
 const APP=document.getElementById("app");
@@ -107,7 +107,7 @@ async function tryPw(p){
     if(!r.ok)throw new Error("fetch");
     box=await r.json();
   }catch(e){return"net"}
-  try{const man=await decrypt(box,p);PW=p;MAN=man.sets||[];TOPICS=normTopics(man.topics);return"ok"}
+  try{const man=await decrypt(box,p);PW=p;MAN=man.sets||[];TOPICS=normTopics(man.topics);HIDDEN=Array.isArray(man.hidden)?man.hidden:[];return"ok"}
   catch(e){return"wrong"}
 }
 function gate(msg){
@@ -134,7 +134,7 @@ function gate(msg){
 
 /* ---------- 홈 / 주제 ---------- */
 function home(){
-  const list=TOPICS.concat(MAN.some(s=>topicOf(s)==="기타")?["기타"]:[]);
+  const list=TOPICS.filter(t=>!HIDDEN.includes(t)).concat(MAN.some(s=>topicOf(s)==="기타")?["기타"]:[]);
   show(h("h1",{},"📝 PMTC 테스트"),
     h("div",{class:"grid"},list.map(tp=>{
       const n=setsOf(tp).length;

@@ -188,7 +188,9 @@ function studyView(){
           x.opts?x.opts.map((o,j)=>h("div",{class:"opt"+(o===x.ans?" ok":"")},(o===x.ans?"✓ ":"")+(j+1)+". "+o)):h("div",{class:"opt ok pre"},x.back),
           x.opts&&x.back!==x.ans?h("div",{class:"sub pre"},x.back.slice(x.ans.length+1)):null);
         const plain=stHide&&x.opts?h("div",{},x.opts.map((o,j)=>h("div",{class:"opt"},(j+1)+". "+o))):null;
-        const reveal=stHide?h("button",{class:"ghost",style:"min-height:36px;padding:4px 12px;font-size:13px",onclick:e=>{ans.style.display="";if(plain)plain.remove();e.target.remove()}},"정답 보기"):null;
+        const reveal=stHide?h("button",{class:"ghost",style:"min-height:36px;padding:4px 12px;font-size:13px",onclick:()=>flip(true)},"정답 보기"):null;
+        const flip=on=>{ans.style.display=on?"":"none";reveal.style.display=on?"none":"";if(plain)plain.style.display=on?"none":""};
+        if(stHide){ans.style.cursor="pointer";ans.onclick=()=>flip(false)}
         return h("div",{class:"card"},x.kind?h("div",{class:"cat"},x.kind):null,h("p",{class:"q"},x.front),x.img?h("img",{class:"pic",src:x.img,alt:"그림"}):null,plain,reveal,ans);
       }));
   };

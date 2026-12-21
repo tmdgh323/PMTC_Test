@@ -36,7 +36,7 @@ input[type=number]{width:90px}
 .cat{font-size:12px;color:var(--sub);margin-bottom:4px}
 .q{margin:0 0 10px;font-weight:600;white-space:pre-wrap}
 .pic{display:block;width:150px;max-width:60%;margin:6px auto 12px;border-radius:6px;background:#fff}
-.bar{position:sticky;top:0;background:var(--bg);padding:8px 0;margin-bottom:8px;display:flex;align-items:center;gap:10px;z-index:2}
+.bar{position:sticky;top:0;background:var(--bg);padding:8px 0;margin-bottom:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;z-index:2}.bar span{font-size:13px}
 .pg{flex:1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}.pg i{display:block;height:100%;width:0;background:var(--pri)}
 .fix{position:fixed;left:0;right:0;bottom:0;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));background:var(--bg);border-top:1px solid var(--line)}
 .fix>*{max-width:612px;margin:0 auto;display:block}
@@ -175,7 +175,8 @@ function setup(msg){
       h("div",{class:"row"},[30,40,50].map(p=>h("button",{class:"chip",onclick:()=>{cfg.n1=Math.min(max,Math.ceil(p/2));cfg.n2=Math.min(max,Math.floor(p/2));setup()}},p+"문제"))),
       h("h2",{},"직접 정하기"),
       h("div",{class:"row"},h("span",{class:"sub"},"주관식"),num("n1"),h("span",{class:"sub"},"서술형"),num("n2")),
-      h("p",{class:"sub"},"합계 "+(cfg.n1+cfg.n2)+"문제 · 한 유형당 최대 "+max+"문제"));
+      h("p",{class:"sub"},"합계 "+(cfg.n1+cfg.n2)+"문제 · 한 유형당 최대 "+max+"문제"),
+      h("h2",{},"풀이 방식"),chips([["all","한 번에 보기"],["one","한 문제씩 보기"]],()=>VIEW,v=>setView(v)));
   }else{
     const hasMc=DATA.questions.some(q=>qType(q)==="mc");
     const nums=[30,40,50,60].filter(n=>n<max).map(n=>[n,n+"문제"]).concat([[max,"전체 "+max]]);
@@ -185,6 +186,7 @@ function setup(msg){
         h("input",{type:"number",min:1,max:max,value:cfg.n,inputmode:"numeric",onchange:e=>{cfg.n=Math.max(1,Math.min(max,+e.target.value||1));setup()}}),
         h("span",{class:"sub"},"직접 입력 (최대 "+max+")")));
     if(hasMc)body.push(h("h2",{},"보기 개수"),chips([[3,"3지선다"],[4,"4지선다"],[5,"5지선다"]],()=>cfg.k,v=>cfg.k=v));
+    body.push(h("h2",{},"풀이 방식"),chips([["all","한 번에 보기"],["one","한 문제씩 보기"]],()=>VIEW,v=>setView(v)));
   }
   show(back,h("h1",{style:"margin-top:14px"},curSet.title),body,
     h("div",{style:"height:16px"}),h("button",{class:"big",onclick:start},"시험 시작"),status);
@@ -243,34 +245,56 @@ function start(){
 
 /* ---------- 풀이 ---------- */
 const KIND=o=>({mc:"객관식",short:"주관식",pic:"그림 문제",essay:"서술형"}[o.t]+(o.cat?" · "+o.cat:""));
-function run(items){qs=items;sel={};mark={};warn=false;quiz()}
+let VIEW=(()=>{try{return localStorage.getItem("pmtc_view")==="one"?"one":"all"}catch(e){return"all"}})(),cur=0;
+function setView(v){VIEW=v;try{localStorage.setItem("pmtc_view",v)}catch(e){}}
+function run(items){qs=items;sel={};mark={};warn=false;cur=0;quiz()}
 function quiz(){
-  const cnt=h("span"),pg=h("i");
-  const upd=()=>{const n=Object.keys(sel).length;cnt.textContent=n+" / "+qs.length;pg.style.width=(n/qs.length*100)+"%"};
-  const btn=h("button",{class:"big"},"제출하고 채점");
-  const reset=()=>{warn=false;btn.textContent="제출하고 채점"};
-  btn.onclick=()=>{
+  const cnt=h("span"),pg=h("i"),last=qs.length-1;
+  let submitBtn=null;
+  const upd=()=>{
+    const n=Object.keys(sel).length;
+    cnt.textContent=VIEW==="one"?(cur+1)+" / "+qs.length+" · 답함 "+n:n+" / "+qs.length;
+    pg.style.width=((VIEW==="one"?cur+1:n)/qs.length*100)+"%";
+  };
+  const reset=()=>{warn=false;if(submitBtn)submitBtn.textContent="제출하고 채점"};
+  const submit=()=>{
     const un=qs.length-Object.keys(sel).length;
-    if(un>0&&!warn){warn=true;btn.textContent="미응답 "+un+"개 · 한 번 더 누르면 제출";return}
+    if(un>0&&!warn){warn=true;submitBtn.textContent="미응답 "+un+"개 · 한 번 더 누르면 제출";return}
     result("wrong");
   };
   const setVal=(i,v)=>{v=v.trim();if(v)sel[i]=v;else delete sel[i];reset();upd()};
-  const cards=qs.map((o,i)=>{
+  const mkCard=(o,i)=>{
     let body;
     if(o.t==="mc"){
-      const bs=o.opts.map(t=>h("button",{class:"opt",onclick:()=>{sel[i]=t;reset();bs.forEach(z=>z.classList.toggle("sel",z.textContent===t));upd()}},t));
+      const bs=o.opts.map(t=>h("button",{class:"opt"+(sel[i]===t?" sel":""),onclick:()=>{sel[i]=t;reset();bs.forEach(z=>z.classList.toggle("sel",z.textContent===t));upd()}},t));
       body=bs;
-    }else if(o.t==="essay"){
-      body=h("textarea",{placeholder:"설명 입력",oninput:e=>setVal(i,e.target.value)});
     }else{
-      body=h("input",{type:"text",placeholder:o.t==="pic"?"그림문자 이름을 직접 입력":"정답 입력",autocomplete:"off",autocapitalize:"off",oninput:e=>setVal(i,e.target.value)});
+      const el=h(o.t==="essay"?"textarea":"input",o.t==="essay"?{placeholder:"설명 입력"}:{type:"text",placeholder:o.t==="pic"?"그림문자 이름을 직접 입력":"정답 입력",autocomplete:"off",autocapitalize:"off"});
+      el.value=sel[i]||"";el.oninput=e=>setVal(i,e.target.value);body=el;
     }
     return h("div",{class:"card"},h("div",{class:"cat"},(i+1)+"번 · "+KIND(o)),h("p",{class:"q"},o.q),
       o.img?h("img",{class:"pic",src:o.img,alt:"GHS 그림문자"}):null,body);
-  });
-  show(h("div",{class:"bar"},cnt,h("div",{class:"pg"},pg),
-      h("button",{class:"ghost",style:"min-height:34px;padding:4px 10px;font-size:13px",onclick:()=>setup()},"그만두기")),
-    cards,h("div",{class:"fix"},btn));
+  };
+  const small="min-height:34px;padding:4px 10px;font-size:13px";
+  const toggle=h("button",{class:"ghost",style:small,onclick:()=>{
+    if(VIEW==="all"){const f=qs.findIndex((_,i)=>sel[i]===undefined);cur=f<0?0:f}
+    setView(VIEW==="one"?"all":"one");warn=false;quiz();
+  }},VIEW==="one"?"전체 보기로":"한 문제씩 보기");
+  const quit=h("button",{class:"ghost",style:small,onclick:()=>setup()},"그만두기");
+  let body,fix;
+  if(VIEW==="one"){
+    body=mkCard(qs[cur],cur);
+    const prev=h("button",{class:"ghost",style:"flex:1",onclick:()=>{cur--;warn=false;quiz()}},"← 이전");
+    prev.disabled=cur===0;
+    const next=h("button",{class:"big",style:"flex:2"},cur===last?"제출하고 채점":"다음 →");
+    if(cur===last){submitBtn=next;next.onclick=submit}else next.onclick=()=>{cur++;warn=false;quiz()};
+    fix=h("div",{class:"fix"},h("div",{style:"display:flex;gap:8px;max-width:612px;margin:0 auto"},prev,next));
+  }else{
+    body=qs.map((o,i)=>mkCard(o,i));
+    submitBtn=h("button",{class:"big",onclick:submit},"제출하고 채점");
+    fix=h("div",{class:"fix"},submitBtn);
+  }
+  show(h("div",{class:"bar"},cnt,h("div",{class:"pg",style:"min-width:70px"},pg),toggle,quit),body,fix);
   upd();
 }
 

@@ -36,7 +36,9 @@ a.btn{display:inline-block;padding:10px 16px;border-radius:12px;background:var(-
 <main id="app"></main>
 <script>
 "use strict";
-const TOPICS=["1주차","반도체용어","2주차","반도체 part's","3주차","4주차"];
+const DEF_TOPICS=["1주차","반도체용어","2주차","반도체 part's","3주차","4주차"];
+let TOPICS=DEF_TOPICS.slice();
+const normTopics=t=>Array.isArray(t)?t.filter((x,i)=>DEF_TOPICS.includes(x)&&t.indexOf(x)===i).concat(DEF_TOPICS.filter(x=>!t.includes(x))):DEF_TOPICS.slice();
 const ITER=250000;
 const APP=document.getElementById("app");
 let PW="",SETS=[],ORIG=[];
@@ -175,7 +177,7 @@ function login(msg){
       const man=await decrypt(box,pw.value);
       const out=[];
       for(const s of man.sets)out.push({file:s.file,data:await decrypt(await loadJSON(s.file),pw.value)});
-      PW=pw.value;SETS=out;ORIG=out.map(s=>s.file);list();
+      PW=pw.value;SETS=out;ORIG=out.map(s=>s.file);TOPICS=normTopics(man.topics);list();
     }catch(e){m.className="errc";m.textContent="암호가 틀렸거나 파일을 읽지 못했어요.";pw.value="";btn.disabled=false}
   };
   btn.onclick=go;pw.addEventListener("keydown",e=>{if(e.key==="Enter")go()});
@@ -183,7 +185,7 @@ function login(msg){
 }
 
 /* ---------- 세트 목록 ---------- */
-function list(){
+function list(openTopics){
   const cards=SETS.map((s,i)=>{
     const d=s.data;let armed=false;
     const move=dir=>{let j=i+dir;while(j>=0&&j<SETS.length&&SETS[j].data.topic!==d.topic)j+=dir;if(j<0||j>=SETS.length)return;[SETS[i],SETS[j]]=[SETS[j],SETS[i]];list()};
@@ -196,7 +198,17 @@ function list(){
       h("div",{},h("div",{class:"cat"},d.topic),h("b",{},d.title),h("div",{class:"sub"},describe(d))),
       h("div",{class:"row"},up,dn,h("button",{class:"sm",onclick:()=>edit(s)},"편집"),del));
   });
-  show(h("h1",{},"🛠 PMTC 관리자"),
+  const tRows=TOPICS.map((t,i)=>{
+    const mv=dir=>{const j=i+dir;[TOPICS[i],TOPICS[j]]=[TOPICS[j],TOPICS[i]];list(true)};
+    const up=h("button",{class:"ghost sm",onclick:()=>mv(-1)},"▲"),dn=h("button",{class:"ghost sm",onclick:()=>mv(1)},"▼");
+    up.disabled=i===0;dn.disabled=i===TOPICS.length-1;
+    const n=SETS.filter(s=>s.data.topic===t).length;
+    return h("div",{class:"between",style:"padding:6px 0;border-bottom:1px solid var(--line)"},h("div",{},h("b",{},(i+1)+". "+t),h("span",{class:"sub"},"  세트 "+n+"개")),h("div",{class:"row"},up,dn));
+  });
+  const tBox=h("details",{style:"margin-bottom:12px"},h("summary",{},"주제 순서 바꾸기"),h("div",{class:"card"},
+    h("div",{class:"sub",style:"margin-bottom:6px"},"일반 사이트 첫 화면은 2칸씩 왼쪽→오른쪽, 위→아래 순서로 보여요. 바꾼 뒤 저장하고 올리기를 눌러야 반영돼요."),tRows));
+  if(openTopics===true)tBox.open=true;
+  show(h("h1",{},"🛠 PMTC 관리자"),tBox,
     cards.length?cards:h("div",{class:"card sub"},"세트가 없어요. 아래에서 새 세트를 만드세요."),
     h("div",{class:"row"},h("button",{class:"ghost",onclick:newSet},"+ 새 세트"),h("button",{onclick:publish},"저장하고 올리기 →")));
 }
@@ -377,7 +389,7 @@ async function buildFiles(pw){
     files.push({name:path,data:te.encode(JSON.stringify(await encrypt(s.data,pw))),set:s});
     man.push({topic:s.data.topic,title:s.data.title,file:path,info:describe(s.data)});
   }
-  files.push({name:"data/index.enc.json",data:te.encode(JSON.stringify(await encrypt({v:1,sets:man},pw)))});
+  files.push({name:"data/index.enc.json",data:te.encode(JSON.stringify(await encrypt({v:1,sets:man,topics:TOPICS},pw)))});
   return files;
 }
 function checkSets(){

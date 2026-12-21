@@ -50,7 +50,9 @@ input[type=number]{width:90px}
 <main id="app"></main>
 <script>
 "use strict";
-const TOPICS=["1주차","반도체용어","2주차","반도체 part's","3주차","4주차"];
+const DEF_TOPICS=["1주차","반도체용어","2주차","반도체 part's","3주차","4주차"];
+let TOPICS=DEF_TOPICS.slice();
+const normTopics=t=>Array.isArray(t)?t.filter((x,i)=>DEF_TOPICS.includes(x)&&t.indexOf(x)===i).concat(DEF_TOPICS.filter(x=>!t.includes(x))):DEF_TOPICS.slice();
 const ITER=250000;
 const APP=document.getElementById("app");
 let PW="",MAN=[],DATA=null,curTopic="",curSet=null,cfg={},qs=[],sel={},mark={},warn=false;
@@ -105,7 +107,7 @@ async function tryPw(p){
     if(!r.ok)throw new Error("fetch");
     box=await r.json();
   }catch(e){return"net"}
-  try{const man=await decrypt(box,p);PW=p;MAN=man.sets||[];return"ok"}
+  try{const man=await decrypt(box,p);PW=p;MAN=man.sets||[];TOPICS=normTopics(man.topics);return"ok"}
   catch(e){return"wrong"}
 }
 function gate(msg){

@@ -185,14 +185,21 @@ function edit(s){
   };
   function openForm(i){
     const cur=i>=0?arr[i]:null;
-    let kind=isT?"term":cur?qType(cur):"mc";
+    let kind=isT?"term":cur?qType(cur):"mc",fix=!!(cur&&Array.isArray(cur.o));
     const render=()=>{
       const F={};let fields;
       if(kind==="term"){F.t=el.inp(cur&&cur.t,"용어");F.d=el.ta(cur&&cur.d,"설명");F.k=el.inp(cur&&cur.k,"핵심 키워드 (쉼표로 구분)");
         F.f=el.inp(cur&&(Array.isArray(cur.f)?cur.f.join(" / "):cur.f),"풀네임 (선택)");
         fields=[fld("용어",F.t),fld("설명",F.d),fld("핵심 키워드",F.k),fld("풀네임 (주관식·서술형에서 이걸 써도 정답이에요. 표기가 여러 개면 / 로 구분)",F.f)]}
+      else if(kind==="mc"&&fix){F.cat=el.inp(cur&&cur.cat,"분야 (선택)");F.q=el.ta(cur&&cur.q,"문제");
+        F.o=el.ta(cur&&Array.isArray(cur.o)?cur.o.join("\n"):"","보기 — 한 줄에 하나씩, 보여줄 순서 그대로");
+        const ai=cur&&Array.isArray(cur.o)?cur.o.indexOf(String(cur.a))+1:0;
+        F.a=el.inp(ai>0?String(ai):(cur&&cur.a)||"","정답 번호 (예: 2)");F.e=el.inp(cur&&cur.e,"해설 (선택)");
+        fields=[h("div",{class:"sub"},"보기 순서 고정: 보기가 아래 순서 그대로 나와요. 문제 순서만 섞여요."),fld("분야",F.cat),fld("문제",F.q),fld("보기 (순서 그대로, 한 줄에 하나)",F.o),fld("정답 번호",F.a),fld("해설",F.e),
+          h("button",{class:"ghost sm",onclick:()=>{fix=false;render()}},"보기 섞기 방식으로 바꾸기")]}
       else if(kind==="mc"){F.cat=el.inp(cur&&cur.cat,"분야 (선택)");F.q=el.ta(cur&&cur.q,"문제");F.a=el.inp(cur&&cur.a,"정답");F.w=el.ta(cur&&(cur.w||[]).join("\n"),"오답 풀 — 한 줄에 하나씩, 5개 이상 권장");F.e=el.inp(cur&&cur.e,"해설 (선택)");
-        fields=[fld("분야",F.cat),fld("문제",F.q),fld("정답",F.a),fld("오답 풀 (한 줄에 하나)",F.w),fld("해설",F.e)]}
+        fields=[fld("분야",F.cat),fld("문제",F.q),fld("정답",F.a),fld("오답 풀 (한 줄에 하나)",F.w),fld("해설",F.e),
+          h("button",{class:"ghost sm",onclick:()=>{fix=true;render()}},"보기 순서 고정으로 바꾸기")]}
       else if(kind==="short"){F.q=el.ta(cur&&cur.q,"문제");F.a=el.inp(Array.isArray(cur&&cur.a)?cur.a.join(" / "):cur&&cur.a,"정답");F.e=el.inp(cur&&cur.e,"해설 (선택)");
         fields=[fld("문제",F.q),fld("정답 (여러 정답은 / 로 구분)",F.a),fld("해설",F.e)]}
       else if(kind==="essay"){F.q=el.ta(cur&&cur.q,"문제");F.m=el.ta(cur&&cur.m,"모범답안");F.k=el.inp(Array.isArray(cur&&cur.k)?cur.k.join(", "):cur&&cur.k,"핵심 키워드 (쉼표로 구분)");F.e=el.inp(cur&&cur.e,"해설 (선택)");
@@ -204,6 +211,11 @@ function edit(s){
         const v=k=>F[k].value.trim();
         if(kind==="term"){if(!v("t")||!v("d"))throw new Error("용어와 설명을 입력해 주세요.");const o={t:v("t"),d:v("d"),k:v("k")};if(v("f"))o.f=v("f");return o}
         if(!v("q"))throw new Error("문제를 입력해 주세요.");
+        if(kind==="mc"&&fix){
+          const o=lines(F.o.value);if(o.length<2)throw new Error("보기를 2개 이상 입력해 주세요.");
+          const n=/^[1-9]$/.test(v("a"))?+v("a"):0;if(!n||n>o.length)throw new Error("정답 번호를 1~"+o.length+" 사이로 입력해 주세요.");
+          const r={t:"mc",q:v("q"),a:o[n-1],o};if(v("cat"))r.cat=v("cat");if(v("e"))r.e=v("e");return r;
+        }
         if(kind==="mc"){
           if(!v("a"))throw new Error("정답을 입력해 주세요.");
           const w=[];lines(F.w.value).forEach(x=>{if(x!==v("a")&&!w.includes(x))w.push(x)});
@@ -225,7 +237,7 @@ function edit(s){
   }
   /* 붙여넣기로 한꺼번에 추가 */
   const bulk=el.ta("","여기에 붙여넣기"),bmsg=h("div",{class:"sub"});
-  const fmt=isT?"용어|설명|키워드1,키워드2|풀네임(선택)":"분야|문제|정답|오답1~오답2~오답3   (객관식)\n주관|문제|정답(여러 개는 /)|해설\n서술|문제|모범답안|키워드1,키워드2";
+  const fmt=isT?"용어|설명|키워드1,키워드2|풀네임(선택)":"분야|문제|정답|오답1~오답2~오답3   (객관식, 보기 섞임)\n고정|문제|정답번호|보기1^보기2^보기3^보기4   (객관식, 보기 순서 그대로)\n주관|문제|정답(여러 개는 /)|해설\n서술|문제|모범답안|키워드1,키워드2";
   const addBulk=()=>{
     try{
       const rows=lines(bulk.value);if(!rows.length)throw new Error("붙여넣은 내용이 없어요.");
@@ -233,6 +245,10 @@ function edit(s){
         const p=l.split("|").map(x=>x.trim());
         const bad=()=>new Error((n+1)+"번째 줄 형식을 확인해 주세요.");
         if(isT){if(p.length<2||!p[0]||!p[1])throw bad();return{t:p[0],d:p[1],k:p[2]||"",...(p[3]?{f:p[3]}:{})}}
+        if(p[0]==="고정"){
+          const o=(p[3]||"").split("^").map(x=>x.trim()).filter(Boolean),n=+p[2];
+          if(!p[1]||o.length<2||!(n>=1&&n<=o.length))throw bad();return{t:"mc",q:p[1],a:o[n-1],o};
+        }
         if(p[0]==="주관"){if(!p[1]||!p[2])throw bad();return{t:"short",q:p[1],a:p[2],...(p[3]?{e:p[3]}:{})}}
         if(p[0]==="서술"){if(!p[1]||!p[2])throw bad();return{t:"essay",q:p[1],m:p[2],k:csv(p[3])}}
         if(p.length<4||!p[1]||!p[2])throw bad();

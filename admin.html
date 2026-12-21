@@ -137,11 +137,15 @@ function login(msg){
 function list(){
   const cards=SETS.map((s,i)=>{
     const d=s.data;let armed=false;
+    const move=dir=>{let j=i+dir;while(j>=0&&j<SETS.length&&SETS[j].data.topic!==d.topic)j+=dir;if(j<0||j>=SETS.length)return;[SETS[i],SETS[j]]=[SETS[j],SETS[i]];list()};
+    const first=!SETS.some((x,j)=>j<i&&x.data.topic===d.topic),last=!SETS.some((x,j)=>j>i&&x.data.topic===d.topic);
+    const up=h("button",{class:"ghost sm",title:"위로",onclick:()=>move(-1)},"▲"),dn=h("button",{class:"ghost sm",title:"아래로",onclick:()=>move(1)},"▼");
+    up.disabled=first;dn.disabled=last;
     const del=h("button",{class:"ghost sm errc"},"삭제");
     del.onclick=()=>{if(!armed){armed=true;del.textContent="한 번 더 누르면 삭제";setTimeout(()=>{armed=false;del.textContent="삭제"},3000);return}SETS.splice(i,1);list()};
     return h("div",{class:"card between"},
       h("div",{},h("div",{class:"cat"},d.topic),h("b",{},d.title),h("div",{class:"sub"},describe(d))),
-      h("div",{class:"row"},h("button",{class:"sm",onclick:()=>edit(s)},"편집"),del));
+      h("div",{class:"row"},up,dn,h("button",{class:"sm",onclick:()=>edit(s)},"편집"),del));
   });
   show(h("h1",{},"🛠 PMTC 관리자"),
     cards.length?cards:h("div",{class:"card sub"},"세트가 없어요. 아래에서 새 세트를 만드세요."),

@@ -163,6 +163,7 @@ async function openSet(s){
 function chips(vals,get,set){
   return h("div",{class:"row"},vals.map(v=>h("button",{class:"chip"+(get()===v[0]?" on":""),onclick:()=>{set(v[0]);setup()}},v[1])));
 }
+const modeOf=()=>cfg.n2===0&&cfg.n1>0?"short":cfg.n1===0&&cfg.n2>0?"essay":"mix";
 function setup(msg){
   const max=cfg.max;
   const back=h("button",{class:"ghost",onclick:()=>topic(curTopic)},"← "+curTopic);
@@ -171,9 +172,21 @@ function setup(msg){
   if(DATA.terms){
     const num=(key)=>h("input",{type:"number",min:0,max:max,value:cfg[key],inputmode:"numeric",onchange:e=>{cfg[key]=Math.max(0,Math.min(max,+e.target.value||0));setup()}});
     body.push(h("p",{class:"sub"},"용어 "+max+"개 · 용어 하나로 주관식(설명 → 용어)과 서술형(용어 → 설명)을 만들어요."),
-      h("h2",{},"문제 수 (주관식 + 서술형 반반)"),
-      h("div",{class:"row"},[30,40,50].map(p=>h("button",{class:"chip",onclick:()=>{cfg.n1=Math.min(max,Math.ceil(p/2));cfg.n2=Math.min(max,Math.floor(p/2));setup()}},p+"문제"))),
-      h("h2",{},"직접 정하기"),
+      h("h2",{},"문제 유형"),
+      h("div",{class:"row"},[["mix","주관식+서술형"],["short","주관식만"],["essay","서술형만"]].map(m=>h("button",{class:"chip"+(modeOf()===m[0]?" on":""),onclick:()=>{const tot=Math.max(1,Math.min(max*(m[0]==="mix"?2:1),cfg.n1+cfg.n2||30));
+        if(m[0]==="short"){cfg.n1=Math.min(max,tot);cfg.n2=0}
+        else if(m[0]==="essay"){cfg.n1=0;cfg.n2=Math.min(max,tot)}
+        else{cfg.n1=Math.min(max,Math.ceil(tot/2));cfg.n2=Math.min(max,Math.floor(tot/2))}
+        setup()}},m[1]))),
+      h("h2",{},"문제 수"),
+      h("div",{class:"row"},[30,40,50].map(p=>h("button",{class:"chip",onclick:()=>{const m=modeOf();
+        if(m==="short"){cfg.n1=Math.min(max,p);cfg.n2=0}
+        else if(m==="essay"){cfg.n1=0;cfg.n2=Math.min(max,p)}
+        else{cfg.n1=Math.min(max,Math.ceil(p/2));cfg.n2=Math.min(max,Math.floor(p/2))}
+        setup()}},p+"문제")).concat([h("button",{class:"chip",onclick:()=>{const m=modeOf();
+        if(m==="short"){cfg.n1=max;cfg.n2=0}else if(m==="essay"){cfg.n1=0;cfg.n2=max}else{cfg.n1=max;cfg.n2=max}
+        setup()}},"전체 "+(modeOf()==="mix"?max*2:max))])),
+      h("h2",{},"직접 정하기 (0이면 그 유형 제외)"),
       h("div",{class:"row"},h("span",{class:"sub"},"주관식"),num("n1"),h("span",{class:"sub"},"서술형"),num("n2")),
       h("p",{class:"sub"},"합계 "+(cfg.n1+cfg.n2)+"문제 · 한 유형당 최대 "+max+"문제"),
       h("h2",{},"풀이 방식"),chips([["all","한 번에 보기"],["one","한 문제씩 보기"]],()=>VIEW,v=>setView(v)));

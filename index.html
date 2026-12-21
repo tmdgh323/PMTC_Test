@@ -132,6 +132,77 @@ function gate(msg){
     btn,m,h("div",{class:"sub"},"내 폰이나 내 컴퓨터에서만 체크하세요.")));
 }
 
+
+/* ---------- 학습자료 ---------- */
+let stSet=null,stData=null,stHide=false,stMode="list",stQ="",stCards=[],stIdx=0,stFlip=false;
+function studyHome(){
+  const tps=TOPICS.filter(t=>!HIDDEN.includes(t)).concat(MAN.some(s=>topicOf(s)==="기타")?["기타"]:[]).filter(t=>setsOf(t).length);
+  show(h("button",{class:"ghost",onclick:home},"← 처음으로"),h("h1",{style:"margin-top:14px"},"📚 학습자료"),
+    h("p",{class:"sub"},"세트를 고르면 문제와 정답을 한눈에 보거나, 카드로 넘기며 외울 수 있어요."),
+    tps.length?tps.flatMap(tp=>[h("h2",{},tp),...setsOf(tp).map(s=>h("div",{class:"card between"},
+      h("div",{},h("b",{},s.title),h("div",{class:"sub"},s.info||"")),
+      h("button",{onclick:()=>studyOpen(s)},"학습")))]):h("div",{class:"card sub"},"아직 자료가 없어요."));
+}
+async function studyOpen(s){
+  stSet=s;show(h("p",{class:"sub"},"불러오는 중…"));
+  try{stData=await loadEnc(s.file)}catch(e){show(h("p",{class:"errc"},"자료를 불러오지 못했어요."),h("button",{onclick:studyHome},"돌아가기"));return}
+  stQ="";stMode="list";stHide=false;stCards=studyItems();stIdx=0;stFlip=false;studyView();
+}
+function studyItems(){
+  if(stData.terms)return stData.terms.map(x=>{const full=fullOf(x);
+    return{kind:"용어",front:x.t+(full.length?"\n("+full.join(" / ")+")":""),back:x.d,search:x.t+" "+x.d+" "+full.join(" ")}});
+  return stData.questions.map(q=>{const t=qType(q);
+    if(t==="mc"){const opts=Array.isArray(q.o)?q.o:null;
+      return{kind:"객관식"+(q.cat?" · "+q.cat:""),front:q.q,opts,ans:String(q.a),back:String(q.a)+(q.e?"\n해설: "+q.e:""),search:q.q+" "+q.a+" "+(opts||[]).join(" ")}}
+    if(t==="pic")return{kind:"그림 문제",front:q.q,img:q.img,back:String(q.a),search:q.q+" "+q.a};
+    if(t==="short"){const a=toArr(q.a).join(" / ");return{kind:"주관식",front:q.q,back:a+(q.e?"\n해설: "+q.e:""),search:q.q+" "+a}}
+    const k=(Array.isArray(q.k)?q.k:String(q.k||"").split(",")).map(x=>String(x).trim()).filter(Boolean);
+    return{kind:"서술형",front:q.q,back:(q.m||"")+(k.length?"\n키워드: "+k.join(", "):""),search:q.q+" "+(q.m||"")};
+  });
+}
+function studyView(){
+  const all=studyItems();
+  const top=[h("button",{class:"ghost",onclick:studyHome},"← 학습자료"),h("h1",{style:"margin-top:14px"},stSet.title),
+    h("div",{class:"row",style:"margin-bottom:10px"},
+      h("button",{class:"chip"+(stMode==="list"?" on":""),onclick:()=>{stMode="list";studyView()}},"목록으로 보기"),
+      h("button",{class:"chip"+(stMode==="card"?" on":""),onclick:()=>{stMode="card";stCards=all;stIdx=0;stFlip=false;studyView()}},"카드로 외우기"))];
+  if(stMode==="card")return studyCard(top);
+  const search=h("input",{type:"text",placeholder:"검색 (용어, 문제, 정답)",autocomplete:"off"});search.value=stQ;
+  const box=h("div",{});
+  const draw=()=>{
+    const q=norm(stQ),list=q?all.filter(x=>norm(x.search).includes(q)):all;
+    box.replaceChildren(h("p",{class:"sub"},list.length+"개"+(q?" (전체 "+all.length+"개 중)":"")),
+      ...list.map((x,i)=>{
+        const ans=h("div",{style:stHide?"display:none":""},
+          x.opts?x.opts.map((o,j)=>h("div",{class:"opt"+(o===x.ans?" ok":"")},(o===x.ans?"✓ ":"")+(j+1)+". "+o)):h("div",{class:"opt ok pre"},x.back),
+          x.opts&&x.back!==x.ans?h("div",{class:"sub pre"},x.back.slice(x.ans.length+1)):null);
+        const reveal=stHide?h("button",{class:"ghost",style:"min-height:36px;padding:4px 12px;font-size:13px",onclick:e=>{ans.style.display="";e.target.remove()}},"정답 보기"):null;
+        return h("div",{class:"card"},h("div",{class:"cat"},x.kind),h("p",{class:"q"},x.front),x.img?h("img",{class:"pic",src:x.img,alt:"그림"}):null,reveal,ans);
+      }));
+  };
+  search.oninput=()=>{stQ=search.value;draw()};
+  draw();
+  show(top,h("div",{class:"row",style:"margin-bottom:10px"},search,
+    h("button",{class:"chip"+(stHide?" on":""),onclick:()=>{stHide=!stHide;studyView()}},stHide?"정답 가림":"정답 가리기")),box);
+}
+function studyCard(top){
+  if(!stCards.length){show(top,h("div",{class:"card sub"},"외울 카드가 없어요. 다 외웠어요! 🎉"),h("button",{onclick:()=>{stCards=studyItems();stIdx=0;studyView()}},"처음부터 다시"));return}
+  if(stIdx>=stCards.length)stIdx=0;
+  const x=stCards[stIdx];
+  const face=stFlip?[h("div",{class:"cat"},"정답"),h("p",{class:"q",style:"font-weight:500"},x.back)]
+    :[h("div",{class:"cat"},x.kind),h("p",{class:"q",style:"font-size:18px"},x.front),x.img?h("img",{class:"pic",src:x.img,alt:"그림"}):null,
+      x.opts?x.opts.map((o,j)=>h("div",{class:"opt"},(j+1)+". "+o)):null,h("div",{class:"sub",style:"text-align:center;margin-top:10px"},"눌러서 정답 보기")];
+  const card=h("div",{class:"card",style:"min-height:200px;cursor:pointer",onclick:()=>{stFlip=!stFlip;studyView()}},face);
+  const go=d=>{stIdx=(stIdx+d+stCards.length)%stCards.length;stFlip=false;studyView()};
+  show(top,h("div",{class:"between",style:"margin-bottom:8px"},h("span",{class:"sub"},(stIdx+1)+" / "+stCards.length+" (남은 카드)"),
+      h("button",{class:"ghost",style:"min-height:34px;padding:4px 10px;font-size:13px",onclick:()=>{stCards=sh(stCards);stIdx=0;stFlip=false;studyView()}},"섞기")),
+    card,
+    h("div",{class:"row"},h("button",{class:"ghost",style:"flex:1",onclick:()=>go(-1)},"← 이전"),
+      h("button",{class:"ghost",style:"flex:1",onclick:()=>{stCards.splice(stIdx,1);stFlip=false;studyView()}},"✓ 외웠어요"),
+      h("button",{style:"flex:1",onclick:()=>go(1)},"다음 →")),
+    h("p",{class:"sub",style:"text-align:center"},"'외웠어요'를 누르면 그 카드는 이번 학습에서 빠져요."));
+}
+
 /* ---------- 홈 / 주제 ---------- */
 function home(){
   const list=TOPICS.filter(t=>!HIDDEN.includes(t)).concat(MAN.some(s=>topicOf(s)==="기타")?["기타"]:[]);
@@ -140,6 +211,7 @@ function home(){
       const n=setsOf(tp).length;
       return h("button",{class:"tbtn",onclick:()=>topic(tp)},h("b",{},tp),h("span",{class:"sub"},n?n+"개 세트":"준비 중"));
     })),
+    h("button",{class:"tbtn",style:"width:100%;margin-top:10px",onclick:studyHome},h("b",{},"📚 학습자료"),h("span",{class:"sub"},"테스트 문제와 정답을 보면서 공부해요")),
     store.get()?h("div",{style:"margin-top:18px;text-align:center"},h("button",{class:"ghost",onclick:()=>{store.del();PW="";MAN=[];gate()}},"이 기기에서 로그아웃 (암호 기억 지우기)")):null);
 }
 function topic(tp){

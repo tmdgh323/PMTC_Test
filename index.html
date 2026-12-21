@@ -52,7 +52,7 @@ input[type=number]{width:90px}
 "use strict";
 const DEF_TOPICS=["1주차","반도체용어","2주차","반도체 part's","3주차","4주차"];
 let TOPICS=DEF_TOPICS.slice();
-const normTopics=t=>Array.isArray(t)?t.filter((x,i)=>DEF_TOPICS.includes(x)&&t.indexOf(x)===i).concat(DEF_TOPICS.filter(x=>!t.includes(x))):DEF_TOPICS.slice();
+const normTopics=t=>{if(!Array.isArray(t))return DEF_TOPICS.slice();const r=t.map(x=>String(x||"").trim()).filter((x,i,a)=>x&&a.indexOf(x)===i);return r.length?r:DEF_TOPICS.slice()};
 const ITER=250000;
 const APP=document.getElementById("app");
 let PW="",MAN=[],DATA=null,curTopic="",curSet=null,cfg={},qs=[],sel={},mark={},warn=false;

@@ -134,7 +134,17 @@ function gate(msg){
 
 
 /* ---------- 학습자료 ---------- */
-let stSet=null,stData=null,stHide=false,stMode="list",stQ="",stCards=[],stIdx=0,stFlip=false;
+let stSet=null,stData=null,stHide=false,stMode="list",stQ="",stCards=[],stIdx=0,stFlip=false,stDir="t2d",stOpt="all",stOptMap=new Map();
+const stOptFixed=()=>stData.questions&&["all","ans"].includes(stData.studyOpts)?stData.studyOpts:"";
+function stOpts(q){
+  if(Array.isArray(q.o)&&q.o.length)return q.o.map(String);
+  if(stOptMap.has(q))return stOptMap.get(q);
+  const a=String(q.a),w=[];
+  (q.w||[]).forEach(x=>{x=String(x).trim();if(x&&x!==a&&!a.includes(x)&&!w.includes(x))w.push(x)});
+  const n=[3,4,5].includes(+stData.choices)?+stData.choices:4,r=w.length?sh([a].concat(sh(w).slice(0,n-1))):null;
+  stOptMap.set(q,r);return r;
+}
+const stFixed=()=>stData.terms&&["t2d","d2t"].includes(stData.study)?stData.study:"";
 function studyHome(){
   const tps=TOPICS.filter(t=>!HIDDEN.includes(t)).concat(MAN.some(s=>topicOf(s)==="기타")?["기타"]:[]).filter(t=>setsOf(t).length);
   show(h("button",{class:"ghost",onclick:home},"← 처음으로"),h("h1",{style:"margin-top:14px"},"📚 학습자료"),
@@ -146,13 +156,14 @@ function studyHome(){
 async function studyOpen(s){
   stSet=s;show(h("p",{class:"sub"},"불러오는 중…"));
   try{stData=await loadEnc(s.file)}catch(e){show(h("p",{class:"errc"},"자료를 불러오지 못했어요."),h("button",{onclick:studyHome},"돌아가기"));return}
-  stQ="";stMode="list";stHide=false;stCards=studyItems();stIdx=0;stFlip=false;studyView();
+  stDir=stFixed()||"t2d";stOpt=stOptFixed()||"all";stOptMap=new Map();stQ="";stMode="list";stHide=false;stCards=studyItems();stIdx=0;stFlip=false;studyView();
 }
 function studyItems(){
   if(stData.terms)return stData.terms.map(x=>{const full=fullOf(x);
-    return{kind:"용어",front:x.t+(full.length?"\n("+full.join(" / ")+")":""),back:x.d,search:x.t+" "+x.d+" "+full.join(" ")}});
+    const name=x.t+(full.length?"\n("+full.join(" / ")+")":"");
+    return{kind:stDir==="d2t"?"뜻 → 용어":"용어 → 뜻",front:stDir==="d2t"?x.d:name,back:stDir==="d2t"?name:x.d,search:x.t+" "+x.d+" "+full.join(" ")}});
   return stData.questions.map(q=>{const t=qType(q);
-    if(t==="mc"){const opts=Array.isArray(q.o)?q.o:null;
+    if(t==="mc"){const opts=stOpt==="all"?stOpts(q):null;
       return{kind:"객관식"+(q.cat?" · "+q.cat:""),front:q.q,opts,ans:String(q.a),back:String(q.a)+(q.e?"\n해설: "+q.e:""),search:q.q+" "+q.a+" "+(opts||[]).join(" ")}}
     if(t==="pic")return{kind:"그림 문제",front:q.q,img:q.img,back:String(q.a),search:q.q+" "+q.a};
     if(t==="short"){const a=toArr(q.a).join(" / ");return{kind:"주관식",front:q.q,back:a+(q.e?"\n해설: "+q.e:""),search:q.q+" "+a}}
@@ -176,8 +187,9 @@ function studyView(){
         const ans=h("div",{style:stHide?"display:none":""},
           x.opts?x.opts.map((o,j)=>h("div",{class:"opt"+(o===x.ans?" ok":"")},(o===x.ans?"✓ ":"")+(j+1)+". "+o)):h("div",{class:"opt ok pre"},x.back),
           x.opts&&x.back!==x.ans?h("div",{class:"sub pre"},x.back.slice(x.ans.length+1)):null);
-        const reveal=stHide?h("button",{class:"ghost",style:"min-height:36px;padding:4px 12px;font-size:13px",onclick:e=>{ans.style.display="";e.target.remove()}},"정답 보기"):null;
-        return h("div",{class:"card"},h("div",{class:"cat"},x.kind),h("p",{class:"q"},x.front),x.img?h("img",{class:"pic",src:x.img,alt:"그림"}):null,reveal,ans);
+        const plain=stHide&&x.opts?h("div",{},x.opts.map((o,j)=>h("div",{class:"opt"},(j+1)+". "+o))):null;
+        const reveal=stHide?h("button",{class:"ghost",style:"min-height:36px;padding:4px 12px;font-size:13px",onclick:e=>{ans.style.display="";if(plain)plain.remove();e.target.remove()}},"정답 보기"):null;
+        return h("div",{class:"card"},h("div",{class:"cat"},x.kind),h("p",{class:"q"},x.front),x.img?h("img",{class:"pic",src:x.img,alt:"그림"}):null,plain,reveal,ans);
       }));
   };
   search.oninput=()=>{stQ=search.value;draw()};

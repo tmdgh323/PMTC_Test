@@ -102,7 +102,7 @@ function describe(o){
   if(Array.isArray(o.terms))return"용어 "+o.terms.length+"개 · "+({short:"주관식만",essay:"서술형만"}[o.kinds]||"주관식/서술형 자동 출제");
   const c={mc:0,short:0,pic:0,essay:0},nm={mc:"객관식",short:"주관식",pic:"그림",essay:"서술형"};
   o.questions.forEach(q=>{c[qType(q)]++});
-  return"총 "+o.questions.length+"문제 ("+Object.keys(c).filter(k=>c[k]).map(k=>nm[k]+" "+c[k]).join(" · ")+")";
+  return"총 "+o.questions.length+"문제 ("+Object.keys(c).filter(k=>c[k]).map(k=>nm[k]+" "+c[k]).join(" · ")+")"+([3,4,5].includes(+o.choices)?" · "+o.choices+"지선다 고정":"");
 }
 
 /* ---------- 로그인 ---------- */
@@ -268,6 +268,7 @@ function edit(s){
   show(h("div",{class:"row"},h("button",{class:"ghost",onclick:list},"← 세트 목록")),
     h("h1",{style:"margin-top:14px"},"세트 편집"),
     h("div",{class:"card"},fld("주제",el.sel(TOPICS.map(t=>[t,t]),TOPICS.includes(d.topic)?d.topic:TOPICS[0],v=>d.topic=v)),fld("세트 이름",(()=>{const i=el.inp(d.title);i.oninput=()=>d.title=i.value.trim();return i})()),
+      !isT?fld("보기 개수 (사용자가 바꿀 수 없어요)",el.sel([["","사용자가 고름"],["3","3지선다로 고정"],["4","4지선다로 고정"],["5","5지선다로 고정"]],d.choices?String(d.choices):"",v=>{if(!v)delete d.choices;else d.choices=+v})):null,
       isT?fld("출제 유형 (사용자가 바꿀 수 없어요)",el.sel([["both","주관식 + 서술형 (사용자가 고름)"],["short","주관식만"],["essay","서술형만"]],d.kinds||"both",v=>{if(v==="both")delete d.kinds;else d.kinds=v})):null),
     h("div",{class:"between",style:"margin:6px 0 10px"},h("h2",{style:"margin:0"},isT?"용어 목록":"문제 목록"),h("button",{class:"sm",onclick:()=>openForm(-1)},"+ 하나 추가")),
     formBox,search,cnt,h("div",{style:"height:8px"}),listBox,

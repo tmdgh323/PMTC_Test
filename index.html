@@ -161,7 +161,7 @@ async function studyOpen(s){
 function studyItems(){
   if(stData.terms)return stData.terms.map(x=>{const full=fullOf(x);
     const name=x.t+(full.length?"\n("+full.join(" / ")+")":"");
-    return{kind:stDir==="d2t"?"뜻 → 용어":"용어 → 뜻",front:stDir==="d2t"?x.d:name,back:stDir==="d2t"?name:x.d,search:x.t+" "+x.d+" "+full.join(" ")}});
+    return{kind:"",front:stDir==="d2t"?x.d:name,back:stDir==="d2t"?name:x.d,search:x.t+" "+x.d+" "+full.join(" ")}});
   return stData.questions.map(q=>{const t=qType(q);
     if(t==="mc"){const opts=stOpt==="all"?stOpts(q):null;
       return{kind:"객관식"+(q.cat?" · "+q.cat:""),front:q.q,opts,ans:String(q.a),back:String(q.a)+(q.e?"\n해설: "+q.e:""),search:q.q+" "+q.a+" "+(opts||[]).join(" ")}}
@@ -189,7 +189,7 @@ function studyView(){
           x.opts&&x.back!==x.ans?h("div",{class:"sub pre"},x.back.slice(x.ans.length+1)):null);
         const plain=stHide&&x.opts?h("div",{},x.opts.map((o,j)=>h("div",{class:"opt"},(j+1)+". "+o))):null;
         const reveal=stHide?h("button",{class:"ghost",style:"min-height:36px;padding:4px 12px;font-size:13px",onclick:e=>{ans.style.display="";if(plain)plain.remove();e.target.remove()}},"정답 보기"):null;
-        return h("div",{class:"card"},h("div",{class:"cat"},x.kind),h("p",{class:"q"},x.front),x.img?h("img",{class:"pic",src:x.img,alt:"그림"}):null,plain,reveal,ans);
+        return h("div",{class:"card"},x.kind?h("div",{class:"cat"},x.kind):null,h("p",{class:"q"},x.front),x.img?h("img",{class:"pic",src:x.img,alt:"그림"}):null,plain,reveal,ans);
       }));
   };
   search.oninput=()=>{stQ=search.value;draw()};
@@ -202,7 +202,7 @@ function studyCard(top){
   if(stIdx>=stCards.length)stIdx=0;
   const x=stCards[stIdx];
   const face=stFlip?[h("div",{class:"cat"},"정답"),h("p",{class:"q",style:"font-weight:500"},x.back)]
-    :[h("div",{class:"cat"},x.kind),h("p",{class:"q",style:"font-size:18px"},x.front),x.img?h("img",{class:"pic",src:x.img,alt:"그림"}):null,
+    :[x.kind?h("div",{class:"cat"},x.kind):null,h("p",{class:"q",style:"font-size:18px"},x.front),x.img?h("img",{class:"pic",src:x.img,alt:"그림"}):null,
       x.opts?x.opts.map((o,j)=>h("div",{class:"opt"},(j+1)+". "+o)):null,h("div",{class:"sub",style:"text-align:center;margin-top:10px"},"눌러서 정답 보기")];
   const card=h("div",{class:"card",style:"min-height:200px;cursor:pointer",onclick:()=>{stFlip=!stFlip;studyView()}},face);
   const go=d=>{stIdx=(stIdx+d+stCards.length)%stCards.length;stFlip=false;studyView()};

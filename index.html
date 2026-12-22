@@ -95,10 +95,53 @@ async function loadEnc(path){
 }
 
 /* ---------- 암호 입력 ---------- */
+/* 기기 저장소: localStorage 는 창을 바로 끄면 마지막 기록이 사라질 수 있어서, 즉시 기록되는 IndexedDB 에도 같이 남겨요 */
+const KV=(()=>{
+  const TS="pmtc_ts",KEYS=["pmtc_pw","pmtc_prog","pmtc_wrong"],mem={};let db=null,busy=false,okLS=true;const dirty=new Map();
+  const ls=f=>{try{return f(localStorage)}catch(e){okLS=false;return null}};
+  const times=()=>{try{return JSON.parse(ls(l=>l.getItem(TS))||"{}")||{}}catch(e){return{}}};
+  const flush=()=>{
+    if(!db||busy||!dirty.size)return;
+    busy=true;const items=[...dirty];dirty.clear();
+    const end=()=>{busy=false;flush()};
+    try{
+      let tx;try{tx=db.transaction("kv","readwrite",{durability:"strict"})}catch(e){tx=db.transaction("kv","readwrite")}
+      items.forEach(([k,r])=>tx.objectStore("kv").put(r,k));
+      tx.oncomplete=end;tx.onabort=()=>{busy=false};
+    }catch(e){busy=false}
+  };
+  const put=(k,v)=>{
+    const t=Date.now();mem[k]=v;
+    ls(l=>{v===null?l.removeItem(k):l.setItem(k,v);const a=times();a[k]=t;l.setItem(TS,JSON.stringify(a))});
+    dirty.set(k,{v,t});flush();
+  };
+  const open=()=>new Promise(res=>{
+    if(!window.indexedDB)return res();
+    const to=setTimeout(res,1500),done=()=>{clearTimeout(to);res()};
+    try{
+      const q=indexedDB.open("pmtc",1);
+      q.onupgradeneeded=()=>q.result.createObjectStore("kv");
+      q.onerror=done;q.onblocked=done;
+      q.onsuccess=()=>{
+        db=q.result;db.onversionchange=()=>{db.close();db=null};
+        const T=times(),st=db.transaction("kv").objectStore("kv");let n=KEYS.length;
+        KEYS.forEach(k=>{const r=st.get(k),fin=()=>{if(!--n){flush();done()}};
+          r.onsuccess=()=>{const x=r.result,here=ls(l=>l.getItem(k));
+            if(!(k in mem)){
+              if(x&&x.t>(T[k]||0)){mem[k]=x.v;ls(l=>{x.v===null?l.removeItem(k):l.setItem(k,x.v);const a=times();a[k]=x.t;l.setItem(TS,JSON.stringify(a))})}
+              else if(here!==null&&(!x||x.t<(T[k]||0)))dirty.set(k,{v:here,t:T[k]||1});
+            }
+            fin()};
+          r.onerror=fin});
+      };
+    }catch(e){done()}
+  });
+  return{open,get:k=>k in mem?mem[k]:ls(l=>l.getItem(k)),set:put,del:k=>put(k,null),ok:()=>okLS||!!db};
+})();
 const store={
-  get(){try{return localStorage.getItem("pmtc_pw")||""}catch(e){return ""}},
-  set(v){try{localStorage.setItem("pmtc_pw",v)}catch(e){}},
-  del(){try{localStorage.removeItem("pmtc_pw")}catch(e){}}
+  get(){return KV.get("pmtc_pw")||""},
+  set(v){KV.set("pmtc_pw",v)},
+  del(){KV.del("pmtc_pw")}
 };
 async function tryPw(p){
   let box;
@@ -239,9 +282,9 @@ function topic(tp){
 }
 /* ---------- 풀던 문제 이어서 (이 기기에만 저장) ---------- */
 const PK="pmtc_prog";
-function progAll(){try{return JSON.parse(localStorage.getItem(PK)||"{}")||{}}catch(e){return{}}}
-function progPut(f,v){try{const a=progAll();if(v)a[f]=v;else delete a[f];localStorage.setItem(PK,JSON.stringify(a))}catch(e){}}
-function progSave(){if(curSet&&(cur>0||Object.keys(sel).length))progPut(curSet.file,{qs,sel,cur,t:Date.now()})}
+function progAll(){try{return JSON.parse(KV.get(PK)||"{}")||{}}catch(e){return{}}}
+function progPut(f,v){try{const a=progAll();if(v)a[f]=v;else delete a[f];KV.set(PK,JSON.stringify(a))}catch(e){}}
+function progSave(){if(curSet&&(cur>0||Object.keys(sel).length||!progAll()[curSet.file]))progPut(curSet.file,{qs,sel,cur,t:Date.now()})}
 function progCard(s,again){
   const p=progAll()[s.file];if(!p||!Array.isArray(p.qs)||!p.qs.length)return null;
   const d=new Date(p.t),z=x=>String(x).padStart(2,"0");
@@ -278,9 +321,9 @@ function chips(vals,get,set){
 }
 /* ---------- 오답 노트 (이 기기에만 저장) ---------- */
 const WK="pmtc_wrong";
-function wrongAll(){try{return JSON.parse(localStorage.getItem(WK)||"{}")||{}}catch(e){return{}}}
+function wrongAll(){try{return JSON.parse(KV.get(WK)||"{}")||{}}catch(e){return{}}}
 function wrongGet(){const a=wrongAll();return Object.values(a[curSet.file]||{})}
-function wrongSave(map){try{const a=wrongAll();if(Object.keys(map).length)a[curSet.file]=map;else delete a[curSet.file];localStorage.setItem(WK,JSON.stringify(a))}catch(e){}}
+function wrongSave(map){try{const a=wrongAll();if(Object.keys(map).length)a[curSet.file]=map;else delete a[curSet.file];KV.set(WK,JSON.stringify(a))}catch(e){}}
 const wkey=o=>o.t+"|"+o.q+"|"+(o.img||"");
 function wrongRecord(){
   try{
@@ -399,7 +442,7 @@ function start(){
 const KIND=o=>({mc:"객관식",short:"주관식",pic:"그림 문제",essay:"서술형"}[o.t]+(o.cat?" · "+o.cat:""));
 let VIEW=(()=>{try{return localStorage.getItem("pmtc_view")==="one"?"one":"all"}catch(e){return"all"}})(),cur=0;
 function setView(v){VIEW=v;try{localStorage.setItem("pmtc_view",v)}catch(e){}}
-function run(items){qs=items;sel={};mark={};warn=false;cur=0;quiz()}
+function run(items){qs=items;sel={};mark={};warn=false;cur=0;progSave();quiz()}
 function quiz(){
   const cnt=h("span"),pg=h("i"),last=qs.length-1;
   let submitBtn=null;
@@ -452,7 +495,8 @@ function quiz(){
     submitBtn=h("button",{class:"big",onclick:submit},"제출하고 채점");
     fix=h("div",{class:"fix"},submitBtn);
   }
-  show(h("div",{class:"bar"},cnt,h("div",{class:"pg",style:"min-width:70px"},pg),toggle,quit),body,fix);
+  show(h("div",{class:"bar"},cnt,h("div",{class:"pg",style:"min-width:70px"},pg),toggle,quit),body,fix,
+    h("p",{class:"sub",style:"text-align:center"},KV.ok()?"답은 자동 저장돼요. 나갔다 와도 첫 화면에서 이어서 풀 수 있어요.":"⚠ 이 브라우저에서는 저장이 안 돼요. 시크릿 모드라면 일반 창으로 열어 주세요."));
   upd();
 }
 
@@ -519,6 +563,7 @@ function result(f){
 }
 
 (async()=>{
+  await KV.open();
   const p=store.get();
   if(!p){gate();return}
   show(h("p",{class:"sub"},"불러오는 중…"));

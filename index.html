@@ -476,9 +476,11 @@ function mkItem(q,pool){
   return{t:"essay",cat:q.cat||"",q:q.q,m:q.m||"",kshow:k,kn:k,need:0.6,e};
 }
 const fullOf=x=>(Array.isArray(x.f)?x.f:String(x.f||"").split("/")).map(v=>String(v).trim()).filter(Boolean);
+/* 문제 뒤 안내 문구: 관리자가 정한 게 있으면 그대로, 없으면 풀네임이 있을 때만 기본 문구 */
+const noteOf=(v,full,def)=>{const s=v===undefined?(full.length?def:""):String(v).trim().replace(/^\((.*)\)$/,"$1").trim();return s?" ("+s+")":""};
 function termShort(x){
   const acc=x.t.split("/").map(s=>s.trim()).filter(Boolean),full=fullOf(x);
-  return{t:"short",cat:"",q:"다음 설명에 해당하는 용어는?"+(full.length?" (풀네임으로 적으세요)":"")+"\n"+x.d,
+  return{t:"short",cat:"",q:"다음 설명에 해당하는 용어는?"+noteOf(x.ns,full,"풀네임으로 적으세요")+"\n"+x.d,
     accepts:acc.concat(full),full,show:full.length?full.join(" / ")+" ("+x.t+")":x.t,e:""};
 }
 function termEssay(x){
@@ -486,7 +488,7 @@ function termEssay(x){
   let kn=k,need=0.6;
   if(!k.length){kn=Array.from(new Set(x.d.split(/[\s,.]+/).map(norm).filter(v=>v.length>=2)));need=0.5}
   const full=fullOf(x);
-  return{t:"essay",cat:"",q:"다음 용어를 설명하시오.\n"+x.t+(full.length?" (풀네임 써도 정답)":""),m:x.d,kshow:k,kn,need,full,e:""};
+  return{t:"essay",cat:"",q:"다음 용어를 설명하시오.\n"+x.t+noteOf(x.ne,full,"풀네임 써도 정답"),m:x.d,kshow:k,kn,need,full,e:""};
 }
 function start(){
   let items;
@@ -610,7 +612,7 @@ function gradeCard(i,no,rejudge){
       body=[h("div",{class:"opt "+(good?"ok":"bad")+" pre"},"내 답안: "+(mine||"(비어 있음)")),
         h("div",{class:"opt ok pre"},"✓ 모범답안: "+o.m),
         o.kshow.length?h("div",{class:"sub"},"키워드 "+hits(o,i)+"/"+o.kn.length+" 포함: "+o.kshow.join(", ")):null,
-        (o.full&&o.full.length)?h("div",{class:"sub"},"풀네임을 써도 정답: "+o.full.join(" / ")):null,
+        (o.full&&o.full.length)?h("div",{class:"sub"},"이것도 정답: "+o.full.join(" / ")):null,
         rejudge?h("div",{class:"sub",style:"margin-top:6px"},"직접 판정할 수 있어요"):null,rejudge?r:null];
     }else{
       body=[h("div",{class:"opt "+(good?"ok":"bad")},"내 답: "+(mine||"(비어 있음)")),h("div",{class:"opt ok"},"✓ 정답: "+o.show)];

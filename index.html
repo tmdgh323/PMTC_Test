@@ -97,7 +97,7 @@ async function loadEnc(path){
 /* ---------- 암호 입력 ---------- */
 /* 기기 저장소: localStorage 는 창을 바로 끄면 마지막 기록이 사라질 수 있어서, 즉시 기록되는 IndexedDB 에도 같이 남겨요 */
 const KV=(()=>{
-  const TS="pmtc_ts",KEYS=["pmtc_pw","pmtc_prog","pmtc_wrong"],mem={};let db=null,busy=false,okLS=true;const dirty=new Map();
+  const TS="pmtc_ts",KEYS=["pmtc_pw","pmtc_prog","pmtc_wrong","pmtc_hist"],BIG="pmtc_hist",mem={};let db=null,busy=false,okLS=true;const dirty=new Map();
   const ls=f=>{try{return f(localStorage)}catch(e){okLS=false;return null}};
   const times=()=>{try{return JSON.parse(ls(l=>l.getItem(TS))||"{}")||{}}catch(e){return{}}};
   const flush=()=>{
@@ -112,6 +112,7 @@ const KV=(()=>{
   };
   const put=(k,v)=>{
     const t=Date.now();mem[k]=v;
+    if(k===BIG){if(db){dirty.set(k,{v,t});flush()}else try{localStorage.setItem(k,v)}catch(e){}return}
     ls(l=>{v===null?l.removeItem(k):l.setItem(k,v);const a=times();a[k]=t;l.setItem(TS,JSON.stringify(a))});
     dirty.set(k,{v,t});flush();
   };
@@ -128,7 +129,7 @@ const KV=(()=>{
         KEYS.forEach(k=>{const r=st.get(k),fin=()=>{if(!--n){flush();done()}};
           r.onsuccess=()=>{const x=r.result,here=ls(l=>l.getItem(k));
             if(!(k in mem)){
-              if(x&&x.t>(T[k]||0)){mem[k]=x.v;ls(l=>{x.v===null?l.removeItem(k):l.setItem(k,x.v);const a=times();a[k]=x.t;l.setItem(TS,JSON.stringify(a))})}
+              if(x&&x.t>(T[k]||0)){mem[k]=x.v;if(k!==BIG)ls(l=>{x.v===null?l.removeItem(k):l.setItem(k,x.v);const a=times();a[k]=x.t;l.setItem(TS,JSON.stringify(a))})}
               else if(here!==null&&(!x||x.t<(T[k]||0)))dirty.set(k,{v:here,t:T[k]||1});
             }
             fin()};
@@ -284,7 +285,7 @@ function topic(tp){
 const PK="pmtc_prog";
 function progAll(){try{return JSON.parse(KV.get(PK)||"{}")||{}}catch(e){return{}}}
 function progPut(f,v){try{const a=progAll();if(v)a[f]=v;else delete a[f];KV.set(PK,JSON.stringify(a))}catch(e){}}
-function progSave(){if(curSet&&(cur>0||Object.keys(sel).length||!progAll()[curSet.file]))progPut(curSet.file,{qs,sel,cur,t:Date.now()})}
+function progSave(){if(curSet&&(cur>0||Object.keys(sel).length||!progAll()[curSet.file]))progPut(curSet.file,{qs,sel,cur,re:RE,t:Date.now()})}
 function progCard(s,again){
   const p=progAll()[s.file];if(!p||!Array.isArray(p.qs)||!p.qs.length)return null;
   const d=new Date(p.t),z=x=>String(x).padStart(2,"0");
@@ -298,7 +299,7 @@ async function progResume(s){
   const p=progAll()[s.file];if(!p)return home();
   curTopic=topicOf(s);
   if(!await openSet(s))return;
-  qs=p.qs;sel=p.sel||{};mark={};warn=false;cur=Math.min(Math.max(0,p.cur|0),qs.length-1);quiz();
+  qs=p.qs;sel=p.sel||{};RE=!!p.re;HID=0;mark={};warn=false;cur=Math.min(Math.max(0,p.cur|0),qs.length-1);quiz();
   if(VIEW==="all"){const f=qs.findIndex((_,i)=>sel[i]===undefined),c=APP.querySelectorAll(".card")[f];if(f>0&&c)window.scrollTo(0,c.getBoundingClientRect().top+window.scrollY-70)}
 }
 async function openSet(s){
@@ -331,6 +332,38 @@ function wrongRecord(){
     qs.forEach((o,i)=>{const k=wkey(o);if(isOk(o,i))delete map[k];else map[k]={...o}});
     wrongSave(map);
   }catch(e){}
+}
+/* ---------- 회차 기록 (세트마다 최근 10회, 이 기기에만 저장) ---------- */
+const HK="pmtc_hist",HMAX=10;let RE=false,HID=0; /* RE: 오답 다시 풀기(회차에 안 넣음), HID: 지금 채점 중인 회차 */
+function histAll(){try{return JSON.parse(KV.get(HK)||"{}")||{}}catch(e){return{}}}
+function histGet(){const a=histAll()[curSet.file];return Array.isArray(a)?a:[]}
+function histPut(list){try{const a=histAll();if(list.length)a[curSet.file]=list;else delete a[curSet.file];KV.set(HK,JSON.stringify(a))}catch(e){}}
+function histRecord(wrong){
+  if(!HID)return;
+  const l=histGet(),old=l.find(x=>x.t===HID),
+    e={t:HID,no:old?old.no:(l.length?l[0].no:0)+1,n:qs.length,ok:qs.length-wrong.length,w:wrong.map(i=>({i,o:qs[i],my:sel[i]||""}))};
+  histPut(old?l.map(x=>x===old?e:x):[e].concat(l).slice(0,HMAX));
+}
+function when(t){const d=new Date(t),z=x=>String(x).padStart(2,"0");return(d.getMonth()+1)+"/"+d.getDate()+" "+z(d.getHours())+":"+z(d.getMinutes())}
+const histRun=e=>run(sh(e.w).map(x=>{const c={...x.o};if(c.opts&&!c.fixed)c.opts=sh(c.opts);return c}),true);
+function histView(){
+  const l=histGet();if(!l.length)return setup();
+  show(h("button",{class:"ghost",onclick:()=>setup()},"← "+curSet.title),h("h1",{style:"margin-top:14px"},"📈 회차 기록"),
+    h("p",{class:"sub"},"최근 "+HMAX+"회까지 이 기기에 남아요. 오답만 다시 푼 건 회차에 넣지 않아요."),
+    l.map(e=>h("div",{class:"card"},h("b",{},e.no+"회차 · "+e.ok+" / "+e.n+" ("+Math.round(e.ok/e.n*100)+"%)"),
+      h("div",{class:"sub"},when(e.t)+" · 오답 "+e.w.length+"개"),
+      e.w.length?h("div",{class:"row",style:"margin-top:8px"},h("button",{onclick:()=>histOpen(e)},"틀린 문제 보기"),
+        h("button",{class:"ghost",onclick:()=>histRun(e)},"틀린 문제 풀기")):null)),
+    h("button",{class:"ghost",onclick:()=>{if(confirm("이 세트의 회차 기록을 모두 지울까요?")){histPut([]);setup()}}},"기록 지우기"));
+  window.scrollTo(0,0);
+}
+function histOpen(e){
+  qs=e.w.map(x=>x.o);sel={};mark={};HID=0;
+  e.w.forEach((x,i)=>{if(x.my)sel[i]=x.my;mark[i]=false});
+  show(h("button",{class:"ghost",onclick:histView},"← 회차 기록"),h("h1",{style:"margin-top:14px"},e.no+"회차 틀린 문제"),
+    h("p",{class:"sub"},when(e.t)+" · "+e.ok+" / "+e.n+" · 오답 "+e.w.length+"개"),
+    e.w.map((x,i)=>gradeCard(i,x.i+1,false)),h("button",{class:"big",onclick:()=>histRun(e)},"이 문제들 다시 풀기"));
+  window.scrollTo(0,0);
 }
 const modeOf=()=>(DATA.kinds==="short"||DATA.kinds==="essay")?DATA.kinds:cfg.n2===0&&cfg.n1>0?"short":cfg.n1===0&&cfg.n2>0?"essay":"mix";
 function setup(msg){
@@ -377,8 +410,12 @@ function setup(msg){
   if(wn.length)body.unshift(h("div",{class:"card"},
     h("b",{},"📒 오답 노트 "+wn.length+"문제"),h("div",{class:"sub"},"이 세트에서 틀렸던 문제만 모아 풀어요. 맞히면 노트에서 빠져요."),
     h("div",{class:"row",style:"margin-top:8px"},
-      h("button",{onclick:()=>run(sh(wn).map(o=>{const c={...o};if(c.opts&&!c.fixed)c.opts=sh(c.opts);return c}))},"오답 노트 풀기"),
+      h("button",{onclick:()=>run(sh(wn).map(o=>{const c={...o};if(c.opts&&!c.fixed)c.opts=sh(c.opts);return c}),true)},"오답 노트 풀기"),
       h("button",{class:"ghost",onclick:()=>{if(confirm("이 세트의 오답 노트를 비울까요?")){wrongSave({});setup()}}},"비우기"))));
+  const hl=histGet();
+  if(hl.length)body.unshift(h("div",{class:"card"},h("b",{},"📈 회차 기록 "+hl.length+"회"),
+    h("div",{class:"sub"},"최근 점수: "+hl.slice(0,3).map(e=>e.ok+"/"+e.n).join(" ← ")),
+    h("div",{class:"row",style:"margin-top:8px"},h("button",{onclick:histView},"기록 보기"))));
   if(pc)body.unshift(pc);
   show(back,h("h1",{style:"margin-top:14px"},curSet.title),body,
     h("div",{style:"height:16px"}),h("button",{class:"big",onclick:start},"시험 시작"),status);
@@ -442,7 +479,7 @@ function start(){
 const KIND=o=>({mc:"객관식",short:"주관식",pic:"그림 문제",essay:"서술형"}[o.t]+(o.cat?" · "+o.cat:""));
 let VIEW=(()=>{try{return localStorage.getItem("pmtc_view")==="one"?"one":"all"}catch(e){return"all"}})(),cur=0;
 function setView(v){VIEW=v;try{localStorage.setItem("pmtc_view",v)}catch(e){}}
-function run(items){qs=items;sel={};mark={};warn=false;cur=0;progSave();quiz()}
+function run(items,re){qs=items;RE=!!re;HID=0;sel={};mark={};warn=false;cur=0;progSave();quiz()}
 function quiz(){
   const cnt=h("span"),pg=h("i"),last=qs.length-1;
   let submitBtn=null;
@@ -455,7 +492,7 @@ function quiz(){
   const submit=()=>{
     const un=qs.length-Object.keys(sel).length;
     if(un>0&&!warn){warn=true;submitBtn.textContent="미응답 "+un+"개 · 한 번 더 누르면 제출";return}
-    progPut(curSet.file,null);result("wrong");
+    progPut(curSet.file,null);HID=RE?0:Date.now();result("wrong");
   };
   const setVal=(i,v)=>{v=v.trim();if(v)sel[i]=v;else delete sel[i];reset();upd();progSave()};
   /* 다음 문제도 글로 쓰는 문제면 키보드를 켠 채로 넘어가요 */
@@ -524,33 +561,34 @@ function isOk(o,i){
   if(!norm(v)||!o.kn.length)return false;
   return hits(o,i)/o.kn.length>=o.need;
 }
-function result(f){
-  f=f||"wrong";warn=false;
-  const all=qs.map((_,i)=>i),wrong=all.filter(i=>!isOk(qs[i],i));
-  wrongRecord();
-  const ok=qs.length-wrong.length,pct=Math.round(ok/qs.length*100);
-  const list=(f==="wrong"?wrong:all).map(i=>{
-    const o=qs[i],good=isOk(o,i),mine=sel[i];
+function gradeCard(i,no,rejudge){
+    const o=qs[i],good=rejudge?isOk(o,i):false,mine=sel[i];
     const tag=h("span",{class:"tag "+(good?"o":"x")},good?"정답":(mine?"오답":"미응답"));
-    const head=h("div",{class:"cat"},(i+1)+"번 · "+KIND(o),tag);
+    const head=h("div",{class:"cat"},no+"번 · "+KIND(o),tag);
     const pic=o.img?h("img",{class:"pic",src:o.img,alt:"GHS 그림문자"}):null;
     let body;
     if(o.t==="mc"){
       body=o.opts.map(t=>h("div",{class:"opt "+(t===o.a?"ok":(t===mine?"bad":""))},(t===o.a?"✓ ":t===mine?"✗ ":"")+t));
     }else if(o.t==="essay"){
       const r=h("div",{class:"row",style:"margin-top:8px"},[["맞게 썼어요",true],["틀렸어요",false]].map(([lb,v])=>
-        h("button",{class:good===v?"":"ghost",onclick:()=>{mark[i]=v;result(f)}},lb)));
+        h("button",{class:good===v?"":"ghost",onclick:()=>{mark[i]=v;rejudge()}},lb)));
       body=[h("div",{class:"opt "+(good?"ok":"bad")+" pre"},"내 답안: "+(mine||"(비어 있음)")),
         h("div",{class:"opt ok pre"},"✓ 모범답안: "+o.m),
         o.kshow.length?h("div",{class:"sub"},"키워드 "+hits(o,i)+"/"+o.kn.length+" 포함: "+o.kshow.join(", ")):null,
         (o.full&&o.full.length)?h("div",{class:"sub"},"풀네임을 써도 정답: "+o.full.join(" / ")):null,
-        h("div",{class:"sub",style:"margin-top:6px"},"직접 판정할 수 있어요"),r];
+        rejudge?h("div",{class:"sub",style:"margin-top:6px"},"직접 판정할 수 있어요"):null,rejudge?r:null];
     }else{
       body=[h("div",{class:"opt "+(good?"ok":"bad")},"내 답: "+(mine||"(비어 있음)")),h("div",{class:"opt ok"},"✓ 정답: "+o.show)];
     }
     return h("div",{class:"card "+(good?"good":"badc")},head,h("p",{class:"q"},o.q),pic,body,o.e?h("div",{class:"sub"},"해설: "+o.e):null);
-  });
-  const retry=wrong.length?h("button",{class:"big",onclick:()=>run(wrong.map(i=>({...qs[i],opts:qs[i].opts&&!qs[i].fixed?sh(qs[i].opts):qs[i].opts})))},"틀린 문제만 다시 풀기"):null;
+}
+function result(f){
+  f=f||"wrong";warn=false;
+  const all=qs.map((_,i)=>i),wrong=all.filter(i=>!isOk(qs[i],i));
+  wrongRecord();histRecord(wrong);
+  const ok=qs.length-wrong.length,pct=Math.round(ok/qs.length*100);
+  const list=(f==="wrong"?wrong:all).map(i=>gradeCard(i,i+1,()=>result(f)));
+  const retry=wrong.length?h("button",{class:"big",onclick:()=>run(wrong.map(i=>({...qs[i],opts:qs[i].opts&&!qs[i].fixed?sh(qs[i].opts):qs[i].opts})),true)},"틀린 문제만 다시 풀기"):null;
   show(h("h1",{},"채점 결과"),h("div",{class:"score"},ok+" / "+qs.length),
     h("p",{class:"sub",style:"text-align:center"},"정답률 "+pct+"% · 오답 "+wrong.length+"개"
       +(qs.some(o=>o.t==="essay")?" · 서술형은 직접 판정으로 고칠 수 있어요":"")),

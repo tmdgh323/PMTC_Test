@@ -40,6 +40,7 @@ const DEF_TOPICS=["1주차","반도체용어","2주차","반도체 part's","3주
 let TOPICS=DEF_TOPICS.slice(),HIDDEN=[],renaming=-1;
 const normTopics=t=>{if(!Array.isArray(t))return DEF_TOPICS.slice();const r=t.map(x=>String(x||"").trim()).filter((x,i,a)=>x&&a.indexOf(x)===i);return r.length?r:DEF_TOPICS.slice()};
 const ITER=250000;
+const DNS="풀네임으로 적으세요",DNE="풀네임 써도 정답";
 const APP=document.getElementById("app");
 let PW="",SETS=[],ORIG=[];
 
@@ -284,8 +285,10 @@ function edit(s){
     const render=()=>{
       const F={};let fields;
       if(kind==="term"){F.t=el.inp(cur&&cur.t,"용어");F.d=el.ta(cur&&cur.d,"설명");F.k=el.inp(cur&&cur.k,"핵심 키워드 (쉼표로 구분)");
-        F.f=el.inp(cur&&(Array.isArray(cur.f)?cur.f.join(" / "):cur.f),"풀네임 (선택)");
-        fields=[fld("용어",F.t),fld("설명",F.d),fld("핵심 키워드",F.k),fld("풀네임 (주관식·서술형에서 이걸 써도 정답이에요. 표기가 여러 개면 / 로 구분)",F.f)]}
+        F.f=el.inp(cur&&(Array.isArray(cur.f)?cur.f.join(" / "):cur.f),"다른 정답 (선택)");
+        const hasF=cur&&String(cur.f||"").trim(),nt=(v,def)=>cur?(v===undefined?(hasF?def:""):v):"";
+        F.ns=el.inp(nt(cur&&cur.ns,DNS),"비우면 안내가 안 붙어요");F.ne=el.inp(nt(cur&&cur.ne,DNE),"비우면 안내가 안 붙어요");
+        fields=[fld("용어",F.t),fld("설명",F.d),fld("핵심 키워드",F.k),fld("다른 정답 · 풀네임 (이걸 써도 정답이에요. 여러 개면 / 로 구분)",F.f),fld("주관식 문제 뒤 안내 (예: "+DNS+")",F.ns),fld("서술형 문제 뒤 안내 (예: "+DNE+")",F.ne)]}
       else if(kind==="mc"&&fix){F.cat=el.inp(cur&&cur.cat,"분야 (선택)");F.q=el.ta(cur&&cur.q,"문제");
         F.o=el.ta(cur&&Array.isArray(cur.o)?cur.o.join("\n"):"","보기 — 한 줄에 하나씩, 보여줄 순서 그대로");
         const ai=cur&&Array.isArray(cur.o)?cur.o.indexOf(String(cur.a))+1:0;
@@ -304,7 +307,7 @@ function edit(s){
       const msg=h("div",{class:"errc sub"});
       const collect=()=>{
         const v=k=>F[k].value.trim();
-        if(kind==="term"){if(!v("t")||!v("d"))throw new Error("용어와 설명을 입력해 주세요.");const o={t:v("t"),d:v("d"),k:v("k")};if(v("f"))o.f=v("f");return o}
+        if(kind==="term"){if(!v("t")||!v("d"))throw new Error("용어와 설명을 입력해 주세요.");const o={t:v("t"),d:v("d"),k:v("k")};if(v("f"))o.f=v("f");if(v("ns")!==(o.f?DNS:""))o.ns=v("ns");if(v("ne")!==(o.f?DNE:""))o.ne=v("ne");return o}
         if(!v("q"))throw new Error("문제를 입력해 주세요.");
         if(kind==="mc"&&fix){
           const o=lines(F.o.value);if(o.length<2)throw new Error("보기를 2개 이상 입력해 주세요.");

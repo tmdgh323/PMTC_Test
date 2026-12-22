@@ -178,7 +178,7 @@ function gate(msg){
 
 
 /* ---------- 학습자료 ---------- */
-let stSet=null,stData=null,stHide=false,stMode="list",stQ="",stCards=[],stIdx=0,stFlip=false,stDir="t2d",stOpt="all",stOptMap=new Map();
+let stSet=null,stData=null,stHide=false,stMode="list",stQ="",stCards=[],stIdx=0,stFlip=false,stAns="",stChk="",stGot=false,stTotal=0,stDir="t2d",stOpt="all",stOptMap=new Map();
 const stOptFixed=()=>stData.questions&&["all","ans"].includes(stData.studyOpts)?stData.studyOpts:"";
 function stOpts(q){
   if(Array.isArray(q.o)&&q.o.length)return q.o.map(String);
@@ -200,19 +200,21 @@ function studyHome(){
 async function studyOpen(s){
   stSet=s;show(h("p",{class:"sub"},"불러오는 중…"));
   try{stData=await loadEnc(s.file)}catch(e){show(h("p",{class:"errc"},"자료를 불러오지 못했어요."),h("button",{onclick:studyHome},"돌아가기"));return}
-  stDir=stFixed()||"t2d";stOpt=stOptFixed()||"all";stOptMap=new Map();stQ="";stMode="list";stHide=false;stCards=studyItems();stIdx=0;stFlip=false;studyView();
+  stDir=stFixed()||"t2d";stOpt=stOptFixed()||"all";stOptMap=new Map();stQ="";stMode="list";stHide=false;stDeck();studyView();
 }
+function stNew(){stFlip=false;stAns="";stChk="";stGot=false}
+function stDeck(){stCards=studyItems();stTotal=stCards.length;stIdx=0;stNew()}
 function studyItems(){
   if(stData.terms)return stData.terms.map(x=>{const full=fullOf(x);
     const name=x.t+(full.length?"\n("+full.join(" / ")+")":"");
-    return{kind:"",front:stDir==="d2t"?x.d:name,back:stDir==="d2t"?name:x.d,search:x.t+" "+x.d+" "+full.join(" ")}});
+    return{q:stDir==="d2t"?termShort(x):termEssay(x),kind:"",front:stDir==="d2t"?x.d:name,back:stDir==="d2t"?name:x.d,search:x.t+" "+x.d+" "+full.join(" ")}});
   return stData.questions.map(q=>{const t=qType(q);
     if(t==="mc"){const opts=stOpt==="all"?stOpts(q):null;
-      return{kind:"객관식"+(q.cat?" · "+q.cat:""),front:q.q,opts,ans:String(q.a),back:String(q.a)+(q.e?"\n해설: "+q.e:""),search:q.q+" "+q.a+" "+(opts||[]).join(" ")}}
-    if(t==="pic")return{kind:"그림 문제",front:q.q,img:q.img,back:String(q.a),search:q.q+" "+q.a};
-    if(t==="short"){const a=toArr(q.a).join(" / ");return{kind:"주관식",front:q.q,back:a+(q.e?"\n해설: "+q.e:""),search:q.q+" "+a}}
+      return{q:{t:opts?"mc":"short",a:String(q.a),accepts:[String(q.a)]},kind:"객관식"+(q.cat?" · "+q.cat:""),front:q.q,opts,ans:String(q.a),back:String(q.a)+(q.e?"\n해설: "+q.e:""),search:q.q+" "+q.a+" "+(opts||[]).join(" ")}}
+    if(t==="pic")return{q:mkItem(q,[]),kind:"그림 문제",front:q.q,img:q.img,back:String(q.a),search:q.q+" "+q.a};
+    if(t==="short"){const a=toArr(q.a).join(" / ");return{q:mkItem(q,[]),kind:"주관식",front:q.q,back:a+(q.e?"\n해설: "+q.e:""),search:q.q+" "+a}}
     const k=(Array.isArray(q.k)?q.k:String(q.k||"").split(",")).map(x=>String(x).trim()).filter(Boolean);
-    return{kind:"서술형",front:q.q,back:(q.m||"")+(k.length?"\n키워드: "+k.join(", "):""),search:q.q+" "+(q.m||"")};
+    return{q:mkItem(q,[]),kind:"서술형",front:q.q,back:(q.m||"")+(k.length?"\n키워드: "+k.join(", "):""),search:q.q+" "+(q.m||"")};
   });
 }
 function studyView(){
@@ -220,7 +222,7 @@ function studyView(){
   const top=[h("button",{class:"ghost",onclick:studyHome},"← 학습자료"),h("h1",{style:"margin-top:14px"},stSet.title),
     h("div",{class:"row",style:"margin-bottom:10px"},
       h("button",{class:"chip"+(stMode==="list"?" on":""),onclick:()=>{stMode="list";studyView()}},"목록으로 보기"),
-      h("button",{class:"chip"+(stMode==="card"?" on":""),onclick:()=>{stMode="card";stCards=all;stIdx=0;stFlip=false;studyView()}},"카드로 외우기"))];
+      h("button",{class:"chip"+(stMode==="card"?" on":""),onclick:()=>{stMode="card";stDeck();studyView()}},"카드로 외우기"))];
   if(stMode==="card")return studyCard(top);
   const search=h("input",{type:"text",placeholder:"검색 (용어, 문제, 정답)",autocomplete:"off"});search.value=stQ;
   const box=h("div",{});
@@ -243,22 +245,55 @@ function studyView(){
   show(top,h("div",{class:"row",style:"margin-bottom:10px"},search,
     h("button",{class:"chip"+(stHide?" on":""),onclick:()=>{stHide=!stHide;studyView()}},stHide?"정답 가림":"정답 가리기")),box);
 }
-function studyCard(top){
-  if(!stCards.length){show(top,h("div",{class:"card sub"},"외울 카드가 없어요. 다 외웠어요! 🎉"),h("button",{onclick:()=>{stCards=studyItems();stIdx=0;studyView()}},"처음부터 다시"));return}
+function studyCard(top,kb){
+  if(!stCards.length){show(top,h("div",{class:"card sub"},"외울 카드가 없어요. 다 외웠어요! 🎉"),h("button",{onclick:()=>{stDeck();studyView()}},"처음부터 다시"));return}
   if(stIdx>=stCards.length)stIdx=0;
-  const x=stCards[stIdx];
+  const x=stCards[stIdx],o=x.q,small="min-height:34px;padding:4px 10px;font-size:13px";
+  const typing=()=>{const a=document.activeElement;return !!a&&/^(INPUT|TEXTAREA)$/.test(a.tagName)};
+  const again=k=>studyCard(top,k);
+  /* 외웠다고 체크된 카드는 넘어갈 때 빠져요 */
+  const go=(d,k)=>{const n=stCards.length;
+    if(stGot){stCards.splice(stIdx,1);if(d<0)stIdx--}else stIdx+=d;
+    const m=stCards.length;if(m)stIdx=(stIdx+m)%m;stNew();again(k)};
+  const res=h("div",{}),chk=h("button",{class:"ghost",style:"flex:1.2",onclick:()=>{if(stGot){stGot=false;paint()}else{stGot=true;go(1)}}});
+  const ok=h("button",{type:"submit",style:"flex:none"},"확인");
+  const paint=()=>{
+    const done=!!stAns&&(o.t==="mc"||stAns===stChk),good=done&&grade(o,stAns);
+    chk.textContent=stGot?"✅ 외웠어요":"✓ 외웠어요";chk.style.borderColor=stGot?"var(--ok)":"";chk.style.background=stGot?"var(--okbg)":"";
+    ok.textContent=good?"다음 →":"확인";
+    res.replaceChildren(...(done?[h("div",{class:"opt pre "+(good?"ok":"bad")},(good?"✓ 정답이에요!"+(stGot?" 외웠어요에 체크했어요.":""):"✗ 아직 아니에요. 다시 해보거나 카드를 눌러 정답을 보세요.")
+      +(o.t==="essay"&&o.kn.length?"\n키워드 "+hitsV(o,stAns)+"/"+o.kn.length+" 포함":"")),
+      good&&o.t!=="mc"&&!stFlip?h("div",{class:"sub pre",style:"margin:0 4px 8px"},x.back):null].filter(Boolean):[]));
+    navFit();
+  };
+  let form=null;
+  const answer=v=>{stAns=v;stChk=v;stGot=grade(o,v);paint()};
+  let opts=null;
+  if(x.opts){
+    const cls=t=>"opt"+(stAns===t?(t===x.ans?" ok":" bad"):"");
+    const bs=x.opts.map((t,j)=>h("button",{class:cls(t),onclick:e=>{e.stopPropagation();answer(t);bs.forEach((b,k)=>b.className=cls(x.opts[k]))}},(j+1)+". "+t));opts=bs;
+  }else{
+    const essay=o.t==="essay",el=h(essay?"textarea":"input",essay?{placeholder:"설명을 써보세요",rows:2,style:"flex:1;min-width:0"}:{type:"text",placeholder:"정답을 써보세요",autocomplete:"off",autocapitalize:"off",enterkeyhint:"done",style:"flex:1;min-width:0"});
+    el.value=stAns;
+    el.oninput=()=>{stAns=el.value.trim();if(stChk||stGot){stChk="";stGot=false;paint()}};
+    ok.onmousedown=e=>e.preventDefault();
+    form=h("form",{style:"display:flex;gap:8px;align-items:center;margin-bottom:8px",onsubmit:e=>{e.preventDefault();const v=el.value.trim();if(!v)return;
+      if(stChk===v&&grade(o,v)){go(1,typing());return}
+      answer(v)}},el,ok);
+  }
   const face=stFlip?[h("div",{class:"cat"},"정답"),h("p",{class:"q",style:"font-weight:500"},x.back)]
     :[x.kind?h("div",{class:"cat"},x.kind):null,h("p",{class:"q",style:"font-size:18px"},x.front),x.img?h("img",{class:"pic",src:x.img,alt:"그림"}):null,
-      x.opts?x.opts.map((o,j)=>h("div",{class:"opt"},(j+1)+". "+o)):null,h("div",{class:"sub",style:"text-align:center;margin-top:10px"},"눌러서 정답 보기")];
-  const card=h("div",{class:"card",style:"min-height:200px;cursor:pointer",onclick:()=>{stFlip=!stFlip;studyView()}},face);
-  const go=d=>{stIdx=(stIdx+d+stCards.length)%stCards.length;stFlip=false;studyView()};
-  show(top,h("div",{class:"between",style:"margin-bottom:8px"},h("span",{class:"sub"},(stIdx+1)+" / "+stCards.length+" (남은 카드)"),
-      h("button",{class:"ghost",style:"min-height:34px;padding:4px 10px;font-size:13px",onclick:()=>{stCards=sh(stCards);stIdx=0;stFlip=false;studyView()}},"섞기")),
-    card,
-    h("div",{class:"row"},h("button",{class:"ghost",style:"flex:1",onclick:()=>go(-1)},"← 이전"),
-      h("button",{class:"ghost",style:"flex:1",onclick:()=>{stCards.splice(stIdx,1);stFlip=false;studyView()}},"✓ 외웠어요"),
-      h("button",{style:"flex:1",onclick:()=>go(1)},"다음 →")),
-    h("p",{class:"sub",style:"text-align:center"},"'외웠어요'를 누르면 그 카드는 이번 학습에서 빠져요."));
+      opts,h("div",{class:"sub",style:"text-align:center;margin-top:10px"},opts?"보기를 고르거나, 빈 곳을 눌러 정답 보기":"눌러서 정답 보기")];
+  const card=h("div",{class:"card",style:"min-height:"+(x.opts?200:130)+"px;cursor:pointer",onclick:()=>{stFlip=!stFlip;again()}},face);
+  const nav=h("div",{class:"nav"},h("div",{style:"display:flex;gap:8px"},h("button",{class:"ghost",style:"flex:1",onclick:()=>go(-1,typing())},"← 이전"),chk,
+    h("button",{style:"flex:1",onclick:()=>go(1,typing())},"다음 →")));
+  nav.onmousedown=e=>e.preventDefault();
+  show(top,h("div",{class:"between",style:"margin-bottom:8px"},h("span",{class:"sub"},(stIdx+1)+" / "+stCards.length+" (남은 카드) · 외움 "+(stTotal-stCards.length)),
+      h("button",{class:"ghost",style:small,onclick:()=>{if(stGot)stCards.splice(stIdx,1);stCards=sh(stCards);stIdx=0;stNew();again()}},"섞기")),
+    card,form,res,nav,
+    h("p",{class:"sub",style:"text-align:center"},"맞히면 '외웠어요'에 자동으로 체크되고, 넘어갈 때 카드가 빠져요. 직접 눌러도 돼요."));
+  paint();
+  if(kb&&form)form.firstChild.focus({preventScroll:true});
 }
 
 /* ---------- 홈 / 주제 ---------- */
@@ -550,17 +585,17 @@ if(window.visualViewport)visualViewport.addEventListener("resize",navFit);
 document.addEventListener("focusin",()=>setTimeout(navFit,60));
 
 /* ---------- 채점 ---------- */
-function hits(o,i){const a=norm(sel[i]);return o.kn.filter(w=>a.includes(norm(w))).length}
-function isOk(o,i){
-  const v=sel[i];
+const hitsV=(o,v)=>{const a=norm(v);return o.kn.filter(w=>a.includes(norm(w))).length};
+const hits=(o,i)=>hitsV(o,sel[i]);
+function grade(o,v){
   if(o.t==="mc")return v===o.a;
   if(o.t==="short"||o.t==="pic"){const a=norm(v);return !!a&&(o.accepts.some(x=>norm(x)===a)||(o.full||[]).some(f=>a.includes(norm(f))))}
-  if(mark[i]!==undefined)return mark[i];
   const full=o.full||[];
   if(full.length&&full.some(f=>norm(v).includes(norm(f))))return true;
   if(!norm(v)||!o.kn.length)return false;
-  return hits(o,i)/o.kn.length>=o.need;
+  return hitsV(o,v)/o.kn.length>=o.need;
 }
+function isOk(o,i){return o.t==="essay"&&mark[i]!==undefined?mark[i]:grade(o,sel[i])}
 function gradeCard(i,no,rejudge){
     const o=qs[i],good=rejudge?isOk(o,i):false,mine=sel[i];
     const tag=h("span",{class:"tag "+(good?"o":"x")},good?"정답":(mine?"오답":"미응답"));

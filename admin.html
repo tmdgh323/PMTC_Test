@@ -97,6 +97,37 @@ function h(t,o,...c){
 }
 function show(...a){APP.replaceChildren(...a.flat(2).filter(Boolean));window.scrollTo(0,0)}
 const norm=s=>String(s==null?"":s).toLowerCase().replace(/[\s.,;:!?()\[\]{}'"\-_\/·]/g,"");
+/* ---------- 한/영 키를 안 바꾸고 친 검색어 바꾸기 (두벌식) ---------- */
+const CHO="ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ",JUNG="ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ",JONG=" ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ";
+const K2J=Object.fromEntries([..."rRseEfaqQtTdwWczxvgkoiOjpuPhynbml"].map((k,i)=>[k,"ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎㅏㅐㅑㅒㅓㅔㅕㅖㅗㅛㅜㅠㅡㅣ"[i]]));
+const J2K=Object.fromEntries(Object.entries(K2J).map(([k,j])=>[j,k]));
+const PAIR={ㅗㅏ:"ㅘ",ㅗㅐ:"ㅙ",ㅗㅣ:"ㅚ",ㅜㅓ:"ㅝ",ㅜㅔ:"ㅞ",ㅜㅣ:"ㅟ",ㅡㅣ:"ㅢ",ㄱㅅ:"ㄳ",ㄴㅈ:"ㄵ",ㄴㅎ:"ㄶ",ㄹㄱ:"ㄺ",ㄹㅁ:"ㄻ",ㄹㅂ:"ㄼ",ㄹㅅ:"ㄽ",ㄹㅌ:"ㄾ",ㄹㅍ:"ㄿ",ㄹㅎ:"ㅀ",ㅂㅅ:"ㅄ"};
+const SPLIT=Object.fromEntries(Object.entries(PAIR).map(([a,b])=>[b,a]));
+/* ㄷㄴㅊ → esc */
+const toEng=s=>[...String(s).normalize("NFC")].map(c=>{
+  const n=c.charCodeAt(0)-0xAC00,js=n>=0&&n<11172?[CHO[Math.floor(n/588)],JUNG[Math.floor(n/28)%21],JONG[n%28].trim()]:[c];
+  return js.flatMap(j=>[...(SPLIT[j]||j)]).map(j=>J2K[j]||j).join("")}).join("");
+/* qjsldj → 버니어 */
+const toKor=s=>{
+  let out="",c="",v="",t="";
+  const flush=()=>{out+=c&&v?String.fromCharCode(0xAC00+CHO.indexOf(c)*588+JUNG.indexOf(v)*28+(t?JONG.indexOf(t):0)):c+v;c=v=t=""};
+  for(const k of String(s)){
+    const j=K2J[k]||K2J[k.toLowerCase()];
+    if(!j){flush();out+=k;continue}
+    if(JUNG.includes(j)){
+      if(t){const p=SPLIT[t],mv=p?p[1]:t;t=p?p[0]:"";flush();c=mv;v=j}
+      else if(v){if(PAIR[v+j])v=PAIR[v+j];else{flush();v=j}}
+      else v=j;
+    }else if(c&&v){
+      if(!t&&JONG.includes(j))t=j;
+      else if(t&&PAIR[t+j])t=PAIR[t+j];
+      else{flush();c=j}
+    }else{flush();c=j}
+  }
+  flush();return out;
+};
+/* 친 그대로 + 한/영 바꾼 것. 하나라도 들어 있으면 찾은 걸로 봐요 */
+const finder=q=>{const w=[...new Set([q,toEng(q),toKor(q),toKor(q.toLowerCase())].map(norm))].filter(Boolean);return x=>!w.length||w.some(k=>norm(x).includes(k))};
 const lines=s=>String(s||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
 const csv=s=>String(s||"").split(/[,;\uff0c]/).map(x=>x.trim()).filter(Boolean);
 const qType=q=>q.t||q.type||(q.img?"pic":"mc");
@@ -315,8 +346,8 @@ function edit(s){
   const label=x=>isT?"용어":({mc:"객관식",short:"주관식",essay:"서술형",pic:"그림"}[qType(x)]+(x.cat?" · "+x.cat:""));
   const summary=x=>isT?x.t+" — "+x.d:x.q+"  →  "+(qType(x)==="essay"?x.m:x.a);
   const draw=()=>{
-    const f=norm(q);
-    const rows=arr.map((x,i)=>({x,i})).filter(({x})=>!f||norm(isT?x.t+x.d:x.q+x.a+(x.cat||"")).includes(f));
+    const f=finder(q);
+    const rows=arr.map((x,i)=>({x,i})).filter(({x})=>f(isT?x.t+" "+x.d+" "+(x.f||""):x.q+" "+x.a+" "+(x.cat||"")));
     cnt.textContent=rows.length+" / "+arr.length+"개";
     listBox.replaceChildren(...[...rows.slice(0,limit).map(({x,i})=>{
       let armed=false;const del=h("button",{class:"ghost sm errc"},"삭제");

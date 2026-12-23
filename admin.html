@@ -40,6 +40,8 @@ const DEF_TOPICS=["1주차","반도체용어","2주차","반도체 part's","3주
 let TOPICS=DEF_TOPICS.slice(),HIDDEN=[],renaming=-1;
 const normTopics=t=>{if(!Array.isArray(t))return DEF_TOPICS.slice();const r=t.map(x=>String(x||"").trim()).filter((x,i,a)=>x&&a.indexOf(x)===i);return r.length?r:DEF_TOPICS.slice()};
 const ITER=250000;
+/* 지금 GitHub 에 올라가 있는 내용: 파일 → {j: 내용, pw: 암호}. 이것과 다른 파일만 올려요 */
+const IDX="data/index.enc.json",HOME_REPO="tmdgh323/PMTC_Test",HOME_BR="main";let BASE=new Map();
 const DNS="풀네임으로 적으세요",DNE="풀네임 써도 정답";
 const APP=document.getElementById("app");
 let PW="",SETS=[],ORIG=[];
@@ -171,13 +173,14 @@ function login(msg){
     catch(e){
       m.className="errc";m.textContent=e.status===404?"아직 올라간 데이터가 없어요. 처음이라면 아래 버튼으로 새로 시작해요.":"데이터를 불러오지 못했어요.";
       btn.disabled=false;
-      extra.replaceChildren(h("button",{class:"ghost",onclick:()=>{PW=pw.value;if(PW.length<4){m.textContent="암호를 4자 이상 입력해 주세요.";return}SETS=[];ORIG=[];list()}},"비어 있는 상태로 새로 시작"));
+      extra.replaceChildren(h("button",{class:"ghost",onclick:()=>{PW=pw.value;if(PW.length<4){m.textContent="암호를 4자 이상 입력해 주세요.";return}SETS=[];ORIG=[];BASE=new Map();list()}},"비어 있는 상태로 새로 시작"));
       return;
     }
     try{
       const man=await decrypt(box,pw.value);
       const out=[];
       for(const s of man.sets)out.push({file:s.file,data:await decrypt(await loadJSON(s.file),pw.value)});
+      BASE=new Map(out.map(s=>[s.file,{j:JSON.stringify(s.data),pw:pw.value}]));BASE.set(IDX,{j:JSON.stringify(man),pw:pw.value});
       PW=pw.value;SETS=out;ORIG=out.map(s=>s.file);TOPICS=normTopics(man.topics);HIDDEN=Array.isArray(man.hidden)?man.hidden.filter(x=>TOPICS.includes(x)):[];list();
     }catch(e){m.className="errc";m.textContent="암호가 틀렸거나 파일을 읽지 못했어요.";pw.value="";btn.disabled=false}
   };
@@ -416,17 +419,20 @@ function edit(s){
 }
 
 /* ---------- 저장 / 올리기 ---------- */
-async function buildFiles(pw){
-  const te=new TextEncoder(),used=new Set(SETS.map(s=>s.file).filter(Boolean)),files=[],man=[];
+function planFiles(){
+  const used=new Set(SETS.map(s=>s.file).filter(Boolean)),files=[],man=[];
   for(const s of SETS){
     let path=s.file;
     if(!path){let n=1;do{path="data/set"+n+".enc.json";n++}while(used.has(path));used.add(path)}
-    files.push({name:path,data:te.encode(JSON.stringify(await encrypt(s.data,pw))),set:s});
+    files.push({name:path,j:JSON.stringify(s.data),set:s});
     man.push({topic:s.data.topic,title:s.data.title,file:path,info:describe(s.data)});
   }
-  files.push({name:"data/index.enc.json",data:te.encode(JSON.stringify(await encrypt({v:1,sets:man,topics:TOPICS,hidden:HIDDEN.filter(x=>TOPICS.includes(x))},pw)))});
+  files.push({name:IDX,j:JSON.stringify({v:1,sets:man,topics:TOPICS,hidden:HIDDEN.filter(x=>TOPICS.includes(x))})});
   return files;
 }
+const changed=(f,pw)=>{const b=BASE.get(f.name);return !b||b.j!==f.j||b.pw!==pw};
+async function lock(f,pw){f.data=new TextEncoder().encode(JSON.stringify(await encrypt(JSON.parse(f.j),pw)));return f}
+async function buildFiles(pw){const files=planFiles();for(const f of files)await lock(f,pw);return files}
 function checkSets(){
   if(!SETS.length)return"세트가 하나도 없어요.";
   for(const s of SETS){
@@ -450,7 +456,7 @@ function siteTarget(n){
 function publish(){
   const err=checkSets();if(err){alert(err);return}
   const pw=el.inp(PW,"암호");pw.type="password";
-  const repo=el.inp("tmdgh323/PMTC_Test","소유자/저장소"),branch=el.inp("main","브랜치"),token=el.inp("","GitHub 토큰");token.type="password";token.autocomplete="off";
+  const repo=el.inp(HOME_REPO,"소유자/저장소"),branch=el.inp(HOME_BR,"브랜치"),token=el.inp("","GitHub 토큰");token.type="password";token.autocomplete="off";
   const msg=h("div",{class:"sub",style:"margin-top:8px"}),dl=h("div");
   const say=(t,c)=>{msg.className="sub "+(c||"");msg.textContent=t};
   const pass=()=>{if(pw.value.length<4){say("암호를 4자 이상 입력해 주세요.","errc");return null}return pw.value};
@@ -462,35 +468,49 @@ function publish(){
       say("완료!","okc");
     }catch(e){say("⚠ "+e.message,"errc")}
   }},"암호화해서 zip 받기");
-  const ghBtn=h("button",{onclick:async()=>{
+  const upload=async all=>{
     const p=pass();if(!p)return;
     if(!/^[\w.-]+\/[\w.-]+$/.test(repo.value.trim())){say("저장소는 '소유자/저장소' 형태로 입력해 주세요.","errc");return}
     if(!token.value.trim()){say("GitHub 토큰을 입력해 주세요.","errc");return}
-    ghBtn.disabled=true;
+    ghBtn.disabled=allBtn.disabled=true;
     try{
       const R=repo.value.trim(),B=branch.value.trim()||"main",T=token.value.trim();
       const {api,fail,shaOf}=mkApi(R,B,T);
-      say("암호화하는 중…");
-      const files=await buildFiles(p);
-      const order=files.filter(f=>f.name!=="data/index.enc.json").concat(files.filter(f=>f.name==="data/index.enc.json"));
+      const other=R!==HOME_REPO||B!==HOME_BR;
+      const files=planFiles(),order=files.filter(f=>all||other||changed(f,p)),keep=new Set(files.map(f=>f.name)),dead=other?[]:ORIG.filter(x=>!keep.has(x));
+      if(!order.length&&!dead.length){say("바뀐 게 없어서 올릴 파일이 없어요.","okc");return}
+      /* 목록 파일은 files 의 맨 끝이라 항상 마지막에 올라가요 */
       for(let i=0;i<order.length;i++){
-        say("올리는 중… ("+(i+1)+"/"+order.length+") "+order[i].name);
-        const body={message:"update "+order[i].name,content:toB64(order[i].data),branch:B},sha=await shaOf(order[i].name);
+        const f=order[i];
+        say("올리는 중… ("+(i+1)+"/"+order.length+") "+(f.set?f.set.data.title:"세트 목록"));
+        await lock(f,p);
+        const body={message:"update "+f.name,content:toB64(f.data),branch:B},sha=await shaOf(f.name);
         if(sha)body.sha=sha;
-        const r=await api("PUT",order[i].name,body);if(!r.ok)throw fail(r);
+        const r=await api("PUT",f.name,body);if(!r.ok)throw fail(r);
+        /* 하나 끝날 때마다 기록해서, 중간에 끊겨도 남은 것부터 이어서 올려요 */
+        if(!other){BASE.set(f.name,{j:f.j,pw:p});if(f.set)f.set.file=f.name;if(!ORIG.includes(f.name))ORIG.push(f.name)}
       }
-      const keep=new Set(files.map(f=>f.name));
-      for(const old of ORIG.filter(x=>!keep.has(x))){
+      for(const old of dead){
         say("지운 세트 정리 중… "+old);
-        const sha=await shaOf(old);if(!sha)continue;
-        const r=await api("DELETE",old,{message:"delete "+old,sha,branch:B});if(!r.ok)throw fail(r);
+        const sha=await shaOf(old);
+        if(sha){const r=await api("DELETE",old,{message:"delete "+old,sha,branch:B});if(!r.ok)throw fail(r)}
+        ORIG=ORIG.filter(x=>x!==old);BASE.delete(old);
       }
-      files.forEach(f=>{if(f.set)f.set.file=f.name});
-      ORIG=files.map(f=>f.name);PW=p;
-      say("✅ 올렸어요! 사이트에 반영되기까지 1~2분 걸려요.","okc");
-    }catch(e){say("⚠ "+e.message,"errc")}
-    ghBtn.disabled=false;
-  }},"GitHub에 바로 올리기");
+      if(!other)PW=p;
+      const n=order.filter(f=>f.set).length;
+      say("✅ 올렸어요! ("+[n?"세트 "+n+"개":"",order.some(f=>!f.set)?"세트 목록":"",dead.length?"삭제 "+dead.length+"개":""].filter(Boolean).join(", ")+") 사이트에 반영되기까지 1~2분 걸려요.","okc");
+      drawPlan();
+    }catch(e){say("⚠ "+e.message+" (다시 누르면 남은 것부터 올려요)","errc")}
+    finally{ghBtn.disabled=allBtn.disabled=false}
+  };
+  const ghBtn=h("button",{onclick:()=>upload(false)},"GitHub에 바로 올리기"),allBtn=h("button",{class:"ghost sm",onclick:()=>upload(true)},"전체 다시 올리기");
+  const plan=h("div",{class:"sub",style:"margin-bottom:8px;white-space:pre-wrap"});
+  const drawPlan=()=>{
+    const files=planFiles(),c=files.filter(f=>changed(f,pw.value)),keep=new Set(files.map(f=>f.name)),del=ORIG.filter(x=>!keep.has(x)).length;
+    const t=c.map(f=>"· "+(f.set?f.set.data.topic+" · "+f.set.data.title:"세트 목록 (제목·순서·개수·주제)"));if(del)t.push("· 삭제한 세트 "+del+"개 정리");
+    plan.textContent=t.length?"바뀐 것만 올려요\n"+t.join("\n"):"바뀐 게 없어요.";
+  };
+  pw.addEventListener("input",drawPlan);drawPlan();
   const fileIn=h("input",{type:"file",multiple:"multiple"});
   const fmsg=h("div",{class:"sub",style:"margin-top:8px;white-space:pre-wrap"});
   const fsay=(t,c)=>{fmsg.className="sub "+(c||"");fmsg.textContent=t};
@@ -527,7 +547,7 @@ function publish(){
     h("div",{class:"card"},h("h2",{style:"margin-top:0"},"방법 1. 직접 올리기"),h("p",{class:"sub"},"암호화된 파일을 받아서 GitHub에 올려요. 토큰이 필요 없어요."),zipBtn,dl),
     h("div",{class:"card"},h("h2",{style:"margin-top:0"},"방법 2. 여기서 바로 올리기"),
       h("p",{class:"sub"},"토큰은 이 화면에서만 쓰고 저장하지 않아요. 새로고침하면 사라져요."),
-      fld("저장소",repo),fld("브랜치",branch),fld("GitHub 토큰",token),ghBtn,
+      fld("저장소",repo),fld("브랜치",branch),fld("GitHub 토큰",token),plan,h("div",{class:"row"},ghBtn,allBtn),
       h("details",{},h("summary",{},"토큰 만드는 법"),h("pre",{},"1. GitHub 오른쪽 위 프로필 → Settings\n2. 맨 아래 Developer settings → Personal access tokens → Fine-grained tokens\n3. Generate new token\n4. Expiration: 30일 정도로 짧게\n5. Repository access: Only select repositories → PMTC_Test\n6. Permissions → Repository permissions → Contents: Read and write\n7. Generate token → 나온 값을 복사해서 위 칸에 붙여넣기\n※ 토큰은 비밀번호처럼 다른 사람에게 보여주지 마세요."))),
     h("div",{class:"card"},h("h2",{style:"margin-top:0"},"방법 3. 사이트 파일 올리기 (index.html, admin.html 등)"),
       h("p",{class:"sub"},"폰이나 컴퓨터에 받아 둔 사이트 파일을 골라서 올려요. 위 방법 2의 저장소, 브랜치, 토큰 칸을 같이 써요. 올릴 수 있는 파일은 index.html, admin.html, encrypt.html, 이미지(png/jpg 등)뿐이고, 이름이 같은 기존 파일은 덮어써져요."),

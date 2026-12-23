@@ -30,6 +30,10 @@ label.f{display:block;font-size:13px;color:var(--sub)}
 pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding:10px;border-radius:8px;overflow-x:auto}
 details{margin:8px 0}summary{cursor:pointer;color:var(--pri)}
 a.btn{display:inline-block;padding:10px 16px;border-radius:12px;background:var(--pri);color:#fff;text-decoration:none}
+.grip{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:grab;flex:none;width:40px;min-height:40px;display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--sub);border-radius:10px;margin-left:-6px}
+.grip:focus-visible{outline:2px solid var(--pri)}
+.drag{position:relative;z-index:5;box-shadow:0 6px 18px rgba(0,0,0,.25);background:var(--card)}.drag .grip{cursor:grabbing}
+.dragrow{display:flex;align-items:center;gap:6px}.dragrow>.body{flex:1;min-width:0}
 </style>
 </head>
 <body>
@@ -188,25 +192,63 @@ function login(msg){
   show(h("h1",{},"🛠 PMTC 관리자"),h("div",{class:"card"},h("p",{class:"sub"},"사이트 암호를 입력하면 지금 올라가 있는 문제를 불러와요."),pw,btn,m,extra));
 }
 
+/* ---------- 드래그로 순서 바꾸기 ----------
+   rows: 서로 자리를 바꿀 수 있는 줄들, drop(from,to): 놓았을 때. 손잡이에서만 끌려서 화면 스크롤과 안 겹쳐요 */
+function sortable(rows,drop){
+  if(rows.length<2)return;
+  rows.forEach((row,from)=>{
+    const g=h("div",{class:"grip",role:"button",tabindex:"0",title:"끌어서 옮기기","aria-label":"끌어서 옮기기"},"☰");
+    row.prepend(g);
+    g.oncontextmenu=e=>e.preventDefault();
+    g.addEventListener("keydown",e=>{const d=e.key==="ArrowUp"?-1:e.key==="ArrowDown"?1:0;if(!d)return;e.preventDefault();const to=from+d;if(to>=0&&to<rows.length)drop(from,to)});
+    g.addEventListener("pointerdown",e=>{
+      if(e.button)return;e.preventDefault();
+      const id=e.pointerId,box=rows.map(x=>{const b=x.getBoundingClientRect();return{top:b.top+scrollY,h:b.height}});
+      const step=from+1<rows.length?box[from+1].top-box[from].top:box[from].top-box[from-1].top+box[from].h-box[from-1].h;
+      const y0=e.clientY+scrollY;let y=e.clientY,to=from,on=true;
+      try{g.setPointerCapture(id)}catch(x){}
+      row.classList.add("drag");rows.forEach(x=>{if(x!==row)x.style.transition="transform .15s"});
+      const paint=()=>{
+        const lo=box[0].top-box[from].top,hi=box[rows.length-1].top+box[rows.length-1].h-box[from].top-box[from].h;
+        const dy=Math.max(lo,Math.min(hi,y+scrollY-y0)),mid=box[from].top+dy+box[from].h/2;
+        row.style.transform="translateY("+dy+"px)";
+        to=from;
+        for(let i=0;i<from;i++)if(mid<box[i].top+box[i].h){to=i;break}
+        for(let i=rows.length-1;i>from;i--)if(mid>box[i].top){to=i;break}
+        rows.forEach((x,i)=>{if(x!==row)x.style.transform=i>from&&i<=to?"translateY("+-step+"px)":i<from&&i>=to?"translateY("+step+"px)":""});
+      };
+      /* 화면 위아래 끝으로 끌면 자동으로 스크롤 */
+      const tick=()=>{if(!on)return;const m=70,s0=e.clientY,v=y<m&&y<s0-10?y-m:y>innerHeight-m&&y>s0+10?y-innerHeight+m:0;if(v){const b=scrollY;scrollBy(0,v/8);if(scrollY!==b)paint()}requestAnimationFrame(tick)};
+      requestAnimationFrame(tick);
+      const move=ev=>{if(ev.pointerId!==id)return;y=ev.clientY;paint()};
+      const end=ev=>{if(ev.pointerId!==id)return;on=false;
+        g.removeEventListener("pointermove",move);g.removeEventListener("pointerup",end);g.removeEventListener("pointercancel",end);
+        row.classList.remove("drag");rows.forEach(x=>{x.style.transition="";x.style.transform=""});
+        if(ev.type==="pointerup"&&to!==from)drop(from,to)};
+      g.addEventListener("pointermove",move);g.addEventListener("pointerup",end);g.addEventListener("pointercancel",end);
+    });
+  });
+}
+const shift=(a,from,to)=>{a.splice(to,0,a.splice(from,1)[0]);return a};
+
 /* ---------- 세트 목록 ---------- */
 function list(openTopics){
   if(openTopics!==true)renaming=-1;
+  const keepY=openTopics==="stay"||openTopics===true?scrollY:-1,wasOpen=openTopics===true||(openTopics==="stay"&&!!APP.querySelector("details[open]"));
+  /* 같은 주제끼리 모아서 보여줘요 */
+  const rank=t=>{const i=TOPICS.indexOf(t);return i<0?TOPICS.length:i};
+  SETS=SETS.map((s,i)=>[s,i]).sort((a,b)=>rank(a[0].data.topic)-rank(b[0].data.topic)||a[1]-b[1]).map(x=>x[0]);
   const cards=SETS.map((s,i)=>{
     const d=s.data;let armed=false;
-    const move=dir=>{let j=i+dir;while(j>=0&&j<SETS.length&&SETS[j].data.topic!==d.topic)j+=dir;if(j<0||j>=SETS.length)return;[SETS[i],SETS[j]]=[SETS[j],SETS[i]];list()};
-    const first=!SETS.some((x,j)=>j<i&&x.data.topic===d.topic),last=!SETS.some((x,j)=>j>i&&x.data.topic===d.topic);
-    const up=h("button",{class:"ghost sm",title:"위로",onclick:()=>move(-1)},"▲"),dn=h("button",{class:"ghost sm",title:"아래로",onclick:()=>move(1)},"▼");
-    up.disabled=first;dn.disabled=last;
     const del=h("button",{class:"ghost sm errc"},"삭제");
     del.onclick=()=>{if(!armed){armed=true;del.textContent="한 번 더 누르면 삭제";setTimeout(()=>{armed=false;del.textContent="삭제"},3000);return}SETS.splice(i,1);list()};
-    return h("div",{class:"card between"},
+    return h("div",{class:"card dragrow"},h("div",{class:"between body"},
       h("div",{},h("div",{class:"cat"},d.topic),h("b",{},d.title),h("div",{class:"sub"},describe(d))),
-      h("div",{class:"row"},up,dn,h("button",{class:"sm",onclick:()=>edit(s)},"편집"),del));
+      h("div",{class:"row"},h("button",{class:"sm",onclick:()=>edit(s)},"편집"),del)));
   });
+  [...new Set(SETS.map(s=>s.data.topic))].forEach(t=>{const ix=SETS.map((s,i)=>i).filter(i=>SETS[i].data.topic===t);
+    sortable(ix.map(i=>cards[i]),(f,to)=>{const g=shift(ix.map(i=>SETS[i]),f,to);ix.forEach((i,k)=>SETS[i]=g[k]);list("stay")})});
   const tRows=TOPICS.map((t,i)=>{
-    const mv=dir=>{const j=i+dir;[TOPICS[i],TOPICS[j]]=[TOPICS[j],TOPICS[i]];list(true)};
-    const up=h("button",{class:"ghost sm",onclick:()=>mv(-1)},"▲"),dn=h("button",{class:"ghost sm",onclick:()=>mv(1)},"▼");
-    up.disabled=i===0;dn.disabled=i===TOPICS.length-1;
     const n=SETS.filter(s=>s.data.topic===t).length;
     let armed=false;
     const del=h("button",{class:"ghost sm errc"},"삭제");
@@ -230,8 +272,9 @@ function list(openTopics){
       return h("div",{style:"padding:6px 0;border-bottom:1px solid var(--line)"},h("div",{class:"sub"},(i+1)+". '"+t+"' 이름 바꾸기"+(n?" (세트 "+n+"개도 같이 바뀌어요)":"")),
         h("div",{class:"row"},ri,h("button",{class:"sm",onclick:ok},"저장"),h("button",{class:"ghost sm",onclick:()=>{renaming=-1;list(true)}},"취소")));
     }
-    return h("div",{class:"between",style:"padding:6px 0;border-bottom:1px solid var(--line)"+(hid?";opacity:.55":"")},h("div",{},h("b",{},(i+1)+". "+t),h("span",{class:"sub"},"  세트 "+n+"개"+(hid?" · 숨김":""))),h("div",{class:"row"},up,dn,renB,hideB,del));
+    return h("div",{class:"dragrow",style:"padding:6px 0;border-bottom:1px solid var(--line)"+(hid?";opacity:.55":"")},h("div",{class:"between body"},h("div",{},h("b",{},(i+1)+". "+t),h("span",{class:"sub"},"  세트 "+n+"개"+(hid?" · 숨김":""))),h("div",{class:"row"},renB,hideB,del)));
   });
+  if(renaming<0)sortable(tRows,(f,to)=>{shift(TOPICS,f,to);list(true)});
   const tMsg=h("div",{class:"sub",style:"margin-top:6px"});
   const tNew=el.inp("","새 주제 이름 (예: 5주차)");
   const tAdd=h("button",{class:"sm",onclick:()=>{const v=tNew.value.trim();
@@ -239,12 +282,13 @@ function list(openTopics){
     if(TOPICS.includes(v)){tMsg.className="sub errc";tMsg.textContent="'"+v+"'은(는) 이미 있어요.";return}
     TOPICS.push(v);list(true)}},"주제 추가");
   const tBox=h("details",{style:"margin-bottom:12px"},h("summary",{},"주제 관리 (순서 · 이름 · 숨기기 · 추가 · 삭제)"),h("div",{class:"card"},
-    h("div",{class:"sub",style:"margin-bottom:6px"},"일반 사이트 첫 화면은 2칸씩 왼쪽→오른쪽, 위→아래 순서로 보여요. 숨긴 주제는 일반 사이트에 안 보여요. 바꾼 뒤 저장하고 올리기를 눌러야 반영돼요."),tRows,
+    h("div",{class:"sub",style:"margin-bottom:6px"},"왼쪽 ☰를 끌어서 순서를 바꿔요. 일반 사이트 첫 화면은 2칸씩 왼쪽→오른쪽, 위→아래 순서로 보여요. 숨긴 주제는 일반 사이트에 안 보여요. 바꾼 뒤 저장하고 올리기를 눌러야 반영돼요."),tRows,
     h("div",{class:"row",style:"margin-top:10px"},tNew,tAdd),tMsg));
-  if(openTopics===true)tBox.open=true;
+  if(wasOpen)tBox.open=true;
   show(h("h1",{},"🛠 PMTC 관리자"),tBox,
     cards.length?cards:h("div",{class:"card sub"},"세트가 없어요. 아래에서 새 세트를 만드세요."),
     h("div",{class:"row"},h("button",{class:"ghost",onclick:newSet},"+ 새 세트"),h("button",{onclick:publish},"저장하고 올리기 →")));
+  if(keepY>=0)window.scrollTo(0,keepY);
 }
 function newSet(){
   let mode="bank",topic=TOPICS[0];
@@ -337,6 +381,17 @@ function edit(s){
     render();
   }
 
+  /* 문제 유형 버튼 순서 */
+  const orderBox=h("div"),MN={mix:"주관식+서술형",short:"주관식만",essay:"서술형만"},MD=Object.keys(MN);
+  const drawOrder=()=>{
+    if(d.kinds==="short"||d.kinds==="essay"){orderBox.replaceChildren();return}
+    const o=(Array.isArray(d.kOrder)?d.kOrder:[]).filter((k,i,a)=>MN[k]&&a.indexOf(k)===i);MD.forEach(k=>{if(!o.includes(k))o.push(k)});
+    const rows=o.map((k,i)=>h("div",{class:"dragrow",style:"padding:6px 0;border-bottom:1px solid var(--line)"},h("b",{},(i+1)+". "+MN[k])));
+    sortable(rows,(f,to)=>{shift(o,f,to);if(o.join()===MD.join())delete d.kOrder;else d.kOrder=o;drawOrder()});
+    orderBox.replaceChildren(h("label",{class:"f"},"문제 유형 버튼 순서 (☰를 끌어서 옮기기 · 맨 위가 처음에 골라져 있어요)"),...rows);
+  };
+  if(isT)drawOrder();
+
   /* 문제 + 정답표 붙여넣기 */
   let qkBox=null;
   if(!isT){
@@ -410,7 +465,7 @@ function edit(s){
       !isT?fld("보기 개수 (사용자가 바꿀 수 없어요)",el.sel([["","사용자가 고름"],["3","3지선다로 고정"],["4","4지선다로 고정"],["5","5지선다로 고정"]],d.choices?String(d.choices):"",v=>{if(!v)delete d.choices;else d.choices=+v})):null,
       !isT?fld("학습자료 객관식 보기",el.sel([["all","보기 다 보기"],["ans","정답만 보기"]],d.studyOpts||"all",v=>{if(!v)delete d.studyOpts;else d.studyOpts=v})):null,
       isT?fld("학습자료 방식",el.sel([["t2d","용어 보고 뜻 맞히기"],["d2t","뜻 보고 용어 맞히기"]],d.study||"t2d",v=>{if(!v)delete d.study;else d.study=v})):null,
-      isT?fld("시험 출제 유형 (사용자가 바꿀 수 없어요)",el.sel([["both","주관식 + 서술형 (사용자가 고름)"],["short","주관식만"],["essay","서술형만"]],d.kinds||"both",v=>{if(v==="both")delete d.kinds;else d.kinds=v})):null),
+      isT?fld("시험 출제 유형 (사용자가 바꿀 수 없어요)",el.sel([["both","주관식 + 서술형 (사용자가 고름)"],["short","주관식만"],["essay","서술형만"]],d.kinds||"both",v=>{if(v==="both")delete d.kinds;else d.kinds=v;drawOrder()})):null,isT?orderBox:null),
     h("div",{class:"between",style:"margin:6px 0 10px"},h("h2",{style:"margin:0"},isT?"용어 목록":"문제 목록"),h("button",{class:"sm",onclick:()=>openForm(-1)},"+ 하나 추가")),
     formBox,search,cnt,h("div",{style:"height:8px"}),listBox,
     qkBox,

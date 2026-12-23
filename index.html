@@ -346,7 +346,7 @@ async function openSet(s){
   const max=pool.length;
   cfg={n:Math.min(30,max),k:4,n1:Math.min(15,max),n2:Math.min(15,max),max};
   if(DATA.questions&&[3,4,5].includes(+DATA.choices))cfg.k=+DATA.choices;
-  if(DATA.terms){const kd=DATA.kinds;if(kd==="short"){cfg.n1=Math.min(30,max);cfg.n2=0}else if(kd==="essay"){cfg.n1=0;cfg.n2=Math.min(30,max)}}
+  if(DATA.terms){const kd=DATA.kinds==="short"||DATA.kinds==="essay"?DATA.kinds:modeOrder()[0];if(kd==="short"){cfg.n1=Math.min(30,max);cfg.n2=0}else if(kd==="essay"){cfg.n1=0;cfg.n2=Math.min(30,max)}}
   setup();
   return true;
 }
@@ -400,6 +400,9 @@ function histOpen(e){
     e.w.map((x,i)=>gradeCard(i,x.i+1,false)),h("button",{class:"big",onclick:()=>histRun(e)},"이 문제들 다시 풀기"));
   window.scrollTo(0,0);
 }
+const MODES={mix:"주관식+서술형",short:"주관식만",essay:"서술형만"};
+/* 문제 유형 버튼 순서: 관리자가 정한 순서, 없으면 기본 순서. 맨 앞이 처음에 골라져 있어요 */
+const modeOrder=()=>{const o=Array.isArray(DATA.kOrder)?DATA.kOrder.filter((k,i,a)=>MODES[k]&&a.indexOf(k)===i):[];return o.concat(Object.keys(MODES).filter(k=>!o.includes(k)))};
 const modeOf=()=>(DATA.kinds==="short"||DATA.kinds==="essay")?DATA.kinds:cfg.n2===0&&cfg.n1>0?"short":cfg.n1===0&&cfg.n2>0?"essay":"mix";
 function setup(msg){
   const max=cfg.max;
@@ -410,7 +413,7 @@ function setup(msg){
     const num=(key)=>h("input",{type:"number",min:0,max:max,value:cfg[key],inputmode:"numeric",onchange:e=>{cfg[key]=Math.max(0,Math.min(max,+e.target.value||0));setup()}});
     body.push(h("p",{class:"sub"},"용어 "+max+"개 · 용어 하나로 주관식(설명 → 용어)과 서술형(용어 → 설명)을 만들어요."),
       (!DATA.kinds||DATA.kinds==="both")?h("h2",{},"문제 유형"):null,
-      (!DATA.kinds||DATA.kinds==="both")?h("div",{class:"row"},[["mix","주관식+서술형"],["short","주관식만"],["essay","서술형만"]].filter(m=>!DATA.kinds||DATA.kinds==="both"||m[0]===DATA.kinds).map(m=>h("button",{class:"chip"+(modeOf()===m[0]?" on":""),onclick:()=>{const tot=Math.max(1,Math.min(max*(m[0]==="mix"?2:1),cfg.n1+cfg.n2||30));
+      (!DATA.kinds||DATA.kinds==="both")?h("div",{class:"row"},modeOrder().map(k=>[k,MODES[k]]).filter(m=>!DATA.kinds||DATA.kinds==="both"||m[0]===DATA.kinds).map(m=>h("button",{class:"chip"+(modeOf()===m[0]?" on":""),onclick:()=>{const tot=Math.max(1,Math.min(max*(m[0]==="mix"?2:1),cfg.n1+cfg.n2||30));
         if(m[0]==="short"){cfg.n1=Math.min(max,tot);cfg.n2=0}
         else if(m[0]==="essay"){cfg.n1=0;cfg.n2=Math.min(max,tot)}
         else{cfg.n1=Math.min(max,Math.ceil(tot/2));cfg.n2=Math.min(max,Math.floor(tot/2))}

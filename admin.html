@@ -328,6 +328,21 @@ function newSet(){
   const draw=()=>modeBox.replaceChildren(...[["bank","문제은행 (객관식·주관식·서술형)"],["terms","용어 목록 (주관식·서술형 자동 출제)"]].map(([k,t])=>h("button",{class:"chip"+(mode===k?" on":""),onclick:()=>{mode=k;draw()}},t)));
   draw();
   const msg=h("div",{class:"errc sub"});
+  /* 만들어 둔 세트 파일(.json) 통째로 불러오기. 그림도 파일 안에 들어 있어요 */
+  const file=h("input",{type:"file"});
+  const load=async()=>{
+    msg.textContent="";
+    try{
+      const f=file.files[0];if(!f)throw new Error("파일을 먼저 골라 주세요.");
+      let j;try{j=JSON.parse(await f.text())}catch(e){throw new Error("문제 파일이 아니에요. 받은 .json 파일을 그대로 골라 주세요.")}
+      const okQ=q=>q&&typeof q.q==="string"&&["mc","short","essay","pic"].includes(qType(q))&&(qType(q)==="essay"?q.m:q.a)&&(!q.img||/^(data:image\/|img\/)/.test(q.img));
+      const isQ=j&&Array.isArray(j.questions),isTm=j&&Array.isArray(j.terms),a=isQ?j.questions:isTm?j.terms:null;
+      if(!a||!a.length)throw new Error("파일 안에 문제가 없어요.");
+      const bad=a.findIndex(x=>isQ?!okQ(x):!(x&&x.t&&x.d));if(bad>=0)throw new Error((bad+1)+"번째 문제가 잘못됐어요.");
+      const{format,...d}=j;d.topic=TOPICS.includes(d.topic)?d.topic:topic;d.title=title.value.trim()||d.title||f.name.replace(/\.json$/i,"");d.mode=isQ?"bank":"terms";
+      const s={file:null,data:d};SETS.push(s);edit(s);
+    }catch(e){msg.textContent="⚠ "+e.message}
+  };
   show(h("h1",{},"새 세트"),h("div",{class:"card"},
     fld("주제",el.sel(TOPICS.map(t=>[t,t]),topic,v=>topic=v)),fld("세트 이름",title),h("label",{class:"f"},"종류"),modeBox,
     h("div",{class:"row",style:"margin-top:10px"},
@@ -335,7 +350,9 @@ function newSet(){
         if(!title.value.trim()){msg.textContent="세트 이름을 입력해 주세요.";return}
         const s={file:null,data:mode==="terms"?{topic,title:title.value.trim(),mode:"terms",terms:[]}:{topic,title:title.value.trim(),mode:"bank",questions:[]}};
         SETS.push(s);edit(s);
-      }},"만들기"),h("button",{class:"ghost",onclick:list},"취소")),msg));
+      }},"만들기"),h("button",{class:"ghost",onclick:list},"취소"))),
+    h("div",{class:"card"},h("h2",{style:"margin-top:0"},"문제 파일로 한 번에 만들기"),h("div",{class:"sub",style:"margin-bottom:8px"},"받은 .json 문제 파일을 고르면 그림까지 한꺼번에 들어가요. 주제와 이름은 파일에 적힌 대로 들어가고, 다음 화면에서 바꿀 수 있어요."),
+      file,h("div",{style:"height:8px"}),h("button",{onclick:load},"파일 불러오기")),msg);
 }
 
 /* ---------- 세트 편집 ---------- */
@@ -403,9 +420,10 @@ function edit(s){
         if(!v("a"))throw new Error("정답을 입력해 주세요.");
         return{...cur,q:v("q"),a:v("a"),alias:[v("a")].concat(csv(F.al.value).filter(x=>x!==v("a")))};
       };
+      if(cur&&cur.img&&kind!=="pic")fields=[h("img",{src:cur.img,alt:"문제 그림",style:"display:block;width:100%;max-width:420px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;background:#fff"}),h("div",{class:"sub"},"그림은 그대로 유지돼요. 글자만 고칠 수 있어요."),fields];
       const kinds=(i<0&&!isT)?h("div",{class:"row",style:"margin-bottom:8px"},[["mc","객관식"],["short","주관식"],["essay","서술형"]].map(([k,t])=>h("button",{class:"chip"+(kind===k?" on":""),onclick:()=>{kind=k;render()}},t))):null;
       formBox.replaceChildren(h("div",{class:"card"},h("h2",{style:"margin-top:0"},i>=0?"수정":"새로 추가"),kinds,fields,
-        h("div",{class:"row"},h("button",{onclick:()=>{try{const o=collect();if(i>=0)arr[i]=o;else arr.push(o);formBox.replaceChildren();draw()}catch(e){msg.textContent=e.message}}},"저장"),
+        h("div",{class:"row"},h("button",{onclick:()=>{try{const o=collect();if(cur&&cur.img&&!o.img)o.img=cur.img;if(i>=0)arr[i]=o;else arr.push(o);formBox.replaceChildren();draw()}catch(e){msg.textContent=e.message}}},"저장"),
           h("button",{class:"ghost",onclick:()=>formBox.replaceChildren()},"취소")),msg));
       window.scrollTo(0,0);
     };

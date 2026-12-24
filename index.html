@@ -207,13 +207,13 @@ function stNew(){stFlip=false;stAns="";stChk="";stGot=false}
 function stDeck(){stCards=studyItems();stTotal=stCards.length;stIdx=0;stNew()}
 function studyItems(){
   if(stData.terms)return stData.terms.map(x=>{const full=fullOf(x);
-    const name=x.t+(full.length?"\n("+full.join(" / ")+")":"");
-    return{q:stDir==="d2t"?termShort(x):termEssay(x),kind:"",front:stDir==="d2t"?x.d:name,back:stDir==="d2t"?name:x.d,search:x.t+" "+x.d+" "+full.join(" ")}});
+    const name=x.t+(full.length&&x.ns!==""?"\n("+full[0]+")":"");
+    return{q:stDir==="d2t"?termShort(x):termEssay(x),kind:"",front:stDir==="d2t"?x.d:name,back:stDir==="d2t"?termShort(x).show:x.d,search:x.t+" "+x.d+" "+full.join(" ")}});
   return stData.questions.map(q=>{const t=qType(q);
     if(t==="mc"){const opts=stOpt==="all"?stOpts(q):null;
       return{q:{t:opts?"mc":"short",a:String(q.a),accepts:[String(q.a)]},kind:"객관식"+(q.cat?" · "+q.cat:""),front:q.q,img:q.img,opts,ans:String(q.a),back:String(q.a)+(q.e?"\n해설: "+q.e:""),search:q.q+" "+q.a+" "+(opts||[]).join(" ")}}
     if(t==="pic")return{q:mkItem(q,[]),kind:"그림 문제",front:q.q,img:q.img,back:String(q.a),search:q.q+" "+q.a};
-    if(t==="short"){const a=toArr(q.a).join(" / ");return{q:mkItem(q,[]),kind:"주관식",front:q.q,img:q.img,back:a+(q.e?"\n해설: "+q.e:""),search:q.q+" "+a}}
+    if(t==="short"){const all=toArr(q.a).concat(toArr(q.alt)),a=all[0]||"";return{q:mkItem(q,[]),kind:"주관식",front:q.q,img:q.img,back:a+(q.e?"\n해설: "+q.e:""),search:q.q+" "+all.join(" ")}}
     const k=(Array.isArray(q.k)?q.k:String(q.k||"").split(",")).map(x=>String(x).trim()).filter(Boolean);
     return{q:mkItem(q,[]),kind:"서술형",front:q.q,back:(q.m||"")+(k.length?"\n키워드: "+k.join(", "):""),search:q.q+" "+(q.m||"")};
   });
@@ -488,7 +488,8 @@ function mkItem(q,pool){
     return{t:"mc",cat:q.cat||"",q:q.q,a,opts:sh([a].concat(w.slice(0,cfg.k-1))),img:q.img,e};
   }
   if(t==="pic"){const acc=[String(q.a)].concat(q.alias||[]);return{t,cat:q.cat||"",q:q.q,img:q.img,accepts:acc,show:String(q.a),e}}
-  if(t==="short"){const acc=toArr(q.a);return{t,cat:q.cat||"",q:q.q,accepts:acc,show:acc.join(" / "),img:q.img,e}}
+  if(t==="short"){/* 채점은 다른 정답까지, 화면에는 대표 정답 하나만 */
+    const acc=toArr(q.a).concat(toArr(q.alt));return{t,cat:q.cat||"",q:q.q,accepts:acc,show:acc[0]||"",img:q.img,e}}
   const k=(Array.isArray(q.k)?q.k:String(q.k||"").split(",")).map(s=>String(s).trim()).filter(Boolean);
   return{t:"essay",cat:q.cat||"",q:q.q,m:q.m||"",kshow:k,kn:k,need:0.6,e};
 }
@@ -498,7 +499,7 @@ const noteOf=(v,full,def)=>{const s=v===undefined?(full.length?def:""):String(v)
 function termShort(x){
   const acc=x.t.split("/").map(s=>s.trim()).filter(Boolean),full=fullOf(x);
   return{t:"short",cat:"",q:"다음 설명에 해당하는 용어는?"+noteOf(x.ns,full,"풀네임으로 적으세요")+"\n"+x.d,
-    accepts:acc.concat(full),full,show:full.length?full.join(" / ")+" ("+x.t+")":x.t,e:""};
+    accepts:acc.concat(full),full,show:full.length&&noteOf(x.ns,full,"풀네임으로 적으세요")?full[0]+" ("+(acc[0]||x.t)+")":acc[0]||x.t,e:""};
 }
 function termEssay(x){
   const k=String(x.k||"").split(/[,;\uff0c]/).map(s=>s.trim()).filter(Boolean);
@@ -637,7 +638,7 @@ function gradeCard(i,no,rejudge){
         (o.full&&o.full.length)?h("div",{class:"sub"},"이것도 정답: "+o.full.join(" / ")):null,
         rejudge?h("div",{class:"sub",style:"margin-top:6px"},"직접 판정할 수 있어요"):null,rejudge?r:null];
     }else{
-      body=[h("div",{class:"opt "+(good?"ok":"bad")},"내 답: "+(mine||"(비어 있음)")),h("div",{class:"opt ok"},"✓ 정답: "+o.show)];
+      body=[h("div",{class:"opt "+(good?"ok":"bad")},"내 답: "+(mine||"(비어 있음)")),h("div",{class:"opt ok"},"✓ 정답: "+(o.t==="short"&&!o.full?o.accepts[0]:o.show))];
     }
     return h("div",{class:"card "+(good?"good":"badc")},head,h("p",{class:"q"},o.q),pic,body,o.e?h("div",{class:"sub"},"해설: "+o.e):null);
 }

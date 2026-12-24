@@ -563,6 +563,35 @@ function termEssay(x){
   const full=fullOf(x);
   return{t:"essay",cat:"",q:"다음 용어를 설명하시오.\n"+x.t+noteOf(x.ne,full,"풀네임 써도 정답"),m:x.d,kshow:k,kn,need,full,e:""};
 }
+/* ---------- 한 시험에 같은 내용이 두 번 안 나오게 ----------
+   정답이나 문제 글이 같거나, 객관식·주관식이 같은 그림을 쓰거나, 한쪽 문제 글이나 그림에 다른 쪽 정답이 적혀 있으면 겹치는 문제로 봐요 */
+const plain=s=>norm(String(s==null?"":s).replace(/[₀-₉]/g,c=>"₀₁₂₃₄₅₆₇₈₉".indexOf(c)).replace(/[㉠-㉭→]/g,""));
+function dupInfo(q){
+  const mc=qType(q)==="mc",a=mc?[String(q.a)]:qType(q)==="essay"?[]:toArr(q.a).concat(toArr(q.alt),toArr(q.alias)),k=new Set();
+  a.forEach(v=>[v,v.replace(/\([^)]*\)/g,""),...(v.match(/\(([^)]*)\)/g)||[])].forEach(t=>{const n=plain(t);if(n.length>=2)k.add(n)}));
+  /* 그림 안에 적힌 글자들 */
+  let lab=new Set();
+  if(/^data:image\/svg/.test(q.img||""))try{lab=new Set((decodeURIComponent(q.img).match(/>[^<>]+</g)||[]).map(v=>plain(v.slice(1,-1))).filter(v=>v.length>=2))}catch(e){}
+  return{q,mc,k,img:q.img||"",txt:plain(q.q),lab};
+}
+function dupOf(x,y){
+  for(const v of x.k)if(y.k.has(v))return true;
+  if(x.txt===y.txt)return true;
+  for(const[p,t]of[[x,y],[y,x]])for(const v of p.k)if(t.lab.has(v))return true;
+  if(x.mc&&y.mc)return false;
+  if(x.img&&x.img===y.img)return true;
+  const leak=(p,t)=>!p.mc&&[...p.k].some(v=>v.length>=(/[가-힣]/.test(v)?2:3)&&t.txt.includes(v));
+  return leak(x,y)||leak(y,x);
+}
+/* list 에서 n개 뽑기. 이미 뽑힌 것(used)과도 안 겹치게, 문제가 모자랄 때만 겹치는 것으로 채워요 */
+function pickApart(list,n,used){
+  const got=[],rest=[],u=(used||[]).map(dupInfo);
+  for(const q of sh(list)){
+    if(got.length>=n)break;
+    const i=dupInfo(q);if(u.some(z=>dupOf(i,z)))rest.push(q);else{u.push(i);got.push(q)}
+  }
+  return got.concat(rest.slice(0,Math.max(0,n-got.length)));
+}
 function start(){
   let items;
   if(DATA.terms){
@@ -570,16 +599,16 @@ function start(){
     if(n1+n2===0){setup("문제 수를 정해 주세요.");return}
     let A,B;
     if(n1+n2<=T.length){const a=sh(T);A=a.slice(0,n1);B=a.slice(n1,n1+n2)}
-    else{A=sh(T).slice(0,n1);B=sh(T).slice(0,n2)}
+    else{A=sh(T).slice(0,n1);B=sh(sh(T.filter(x=>!A.includes(x))).concat(sh(A)).slice(0,n2))} /* 모자랄 때만 같은 용어가 겹쳐요 */
     items=A.map(termShort).concat(B.map(termEssay));
   }else{
     const pool=DATA.questions;
     const ex=cfg.ex&&examOf();
     if(ex){
-      const m=sh(pool.filter(q=>qType(q)==="mc")).slice(0,ex[0]),s=sh(pool.filter(q=>qType(q)!=="mc")).slice(0,ex[1]);
+      const s=pickApart(pool.filter(q=>qType(q)!=="mc"),ex[1]),m=pickApart(pool.filter(q=>qType(q)==="mc"),ex[0],s);
       run(m.concat(s).map(q=>mkItem(q,pool)));return;
     }
-    let pick=sh(pool).slice(0,Math.min(cfg.n,pool.length));
+    let pick=cfg.n>=pool.length?sh(pool):sh(pickApart(pool,cfg.n));
     const pics=pool.filter(x=>qType(x)==="pic");
     if(pics.length&&!pick.some(x=>qType(x)==="pic")){
       pick[Math.floor(Math.random()*pick.length)]=pics[Math.floor(Math.random()*pics.length)];

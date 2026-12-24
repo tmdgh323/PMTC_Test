@@ -46,6 +46,8 @@ const normTopics=t=>{if(!Array.isArray(t))return DEF_TOPICS.slice();const r=t.ma
 const ITER=250000;
 /* 지금 GitHub 에 올라가 있는 내용: 파일 → {j: 내용, pw: 암호}. 이것과 다른 파일만 올려요 */
 const IDX="data/index.enc.json",HOME_REPO="tmdgh323/PMTC_Test",HOME_BR="main";let BASE=new Map();
+/* 주관식 정답: [대표 정답, 다른 정답...] */
+const slash=v=>(Array.isArray(v)?v.map(String):String(v==null?"":v).split("/")).map(x=>x.trim()).filter(Boolean),answers=q=>slash(q.a).concat(slash(q.alt));
 const DNS="풀네임으로 적으세요",DNE="풀네임 써도 정답";
 const APP=document.getElementById("app");
 let PW="",SETS=[],ORIG=[];
@@ -361,10 +363,10 @@ function edit(s){
   let q="",limit=40;
   const formBox=h("div"),listBox=h("div"),cnt=h("span",{class:"sub"});
   const label=x=>isT?"용어":({mc:"객관식",short:"주관식",essay:"서술형",pic:"그림"}[qType(x)]+(x.cat?" · "+x.cat:""));
-  const summary=x=>isT?x.t+" — "+x.d:x.q+"  →  "+(qType(x)==="essay"?x.m:x.a);
+  const summary=x=>isT?x.t+" — "+x.d:x.q+"  →  "+(qType(x)==="essay"?x.m:qType(x)==="short"?answers(x)[0]:x.a);
   const draw=()=>{
     const f=finder(q);
-    const rows=arr.map((x,i)=>({x,i})).filter(({x})=>f(isT?x.t+" "+x.d+" "+(x.f||""):x.q+" "+x.a+" "+(x.cat||"")));
+    const rows=arr.map((x,i)=>({x,i})).filter(({x})=>f(isT?x.t+" "+x.d+" "+(x.f||""):x.q+" "+x.a+" "+(x.alt||"")+" "+(x.cat||"")));
     cnt.textContent=rows.length+" / "+arr.length+"개";
     listBox.replaceChildren(...[...rows.slice(0,limit).map(({x,i})=>{
       let armed=false;const del=h("button",{class:"ghost sm errc"},"삭제");
@@ -393,8 +395,8 @@ function edit(s){
       else if(kind==="mc"){F.cat=el.inp(cur&&cur.cat,"분야 (선택)");F.q=el.ta(cur&&cur.q,"문제");F.a=el.inp(cur&&cur.a,"정답");F.w=el.ta(cur&&(cur.w||[]).join("\n"),"오답 풀 — 한 줄에 하나씩, 5개 이상 권장");F.e=el.inp(cur&&cur.e,"해설 (선택)");
         fields=[fld("분야",F.cat),fld("문제",F.q),fld("정답",F.a),fld("오답 풀 (한 줄에 하나)",F.w),fld("해설",F.e),
           h("button",{class:"ghost sm",onclick:()=>{fix=true;render()}},"보기 순서 고정으로 바꾸기")]}
-      else if(kind==="short"){F.q=el.ta(cur&&cur.q,"문제");F.a=el.inp(Array.isArray(cur&&cur.a)?cur.a.join(" / "):cur&&cur.a,"정답");F.e=el.inp(cur&&cur.e,"해설 (선택)");
-        fields=[fld("문제",F.q),fld("정답 (여러 정답은 / 로 구분)",F.a),fld("해설",F.e)]}
+      else if(kind==="short"){F.q=el.ta(cur&&cur.q,"문제");const ans=cur?answers(cur):[];F.a=el.inp(ans[0]||"","정답");F.alt=el.inp(ans.slice(1).join(" / "),"예: UNDER CUT / 언더 컷");F.e=el.inp(cur&&cur.e,"해설 (선택)");
+        fields=[fld("문제",F.q),fld("정답 (채점 화면에 보이는 답)",F.a),fld("다른 정답 (이걸 써도 정답이에요. 화면에는 안 보여요. 여러 개면 / 로 구분)",F.alt),fld("해설",F.e)]}
       else if(kind==="essay"){F.q=el.ta(cur&&cur.q,"문제");F.m=el.ta(cur&&cur.m,"모범답안");F.k=el.inp(Array.isArray(cur&&cur.k)?cur.k.join(", "):cur&&cur.k,"핵심 키워드 (쉼표로 구분)");F.e=el.inp(cur&&cur.e,"해설 (선택)");
         fields=[fld("문제",F.q),fld("모범답안",F.m),fld("핵심 키워드 (60% 이상 포함하면 정답 처리)",F.k),fld("해설",F.e)]}
       else{F.q=el.ta(cur.q,"문제");F.a=el.inp(cur.a,"정답");F.al=el.inp((cur.alias||[]).join(", "),"인정할 다른 표기");
@@ -415,7 +417,7 @@ function edit(s){
           if(w.length<2)throw new Error("오답을 2개 이상 입력해 주세요. (5지선다까지 쓰려면 4개 이상)");
           const o={t:"mc",q:v("q"),a:v("a"),w};if(v("cat"))o.cat=v("cat");if(v("e"))o.e=v("e");return o;
         }
-        if(kind==="short"){if(!v("a"))throw new Error("정답을 입력해 주세요.");const o={t:"short",q:v("q"),a:v("a")};if(v("e"))o.e=v("e");return o}
+        if(kind==="short"){if(!v("a"))throw new Error("정답을 입력해 주세요.");const o={t:"short",q:v("q"),a:[v("a")]},alt=slash(v("alt")).filter(x=>x!==v("a"));if(alt.length)o.alt=alt;if(cur&&cur.cat)o.cat=cur.cat;if(v("e"))o.e=v("e");return o}
         if(kind==="essay"){if(!v("m"))throw new Error("모범답안을 입력해 주세요.");const o={t:"essay",q:v("q"),m:v("m"),k:csv(F.k.value)};if(v("e"))o.e=v("e");return o}
         if(!v("a"))throw new Error("정답을 입력해 주세요.");
         return{...cur,q:v("q"),a:v("a"),alias:[v("a")].concat(csv(F.al.value).filter(x=>x!==v("a")))};

@@ -5,15 +5,20 @@
 <title>PMTC 관리자</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
+<script>try{var T=localStorage.getItem("pmtc_theme");if(T==="dark"||T==="light")document.documentElement.dataset.theme=T}catch(e){}</script>
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--sub:#6a7280;--line:#dfe3e8;--pri:#2557d6;--ok:#16824a;--no:#c62f2f;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#14171b;--card:#1e2328;--tx:#eceff3;--sub:#9aa3af;--line:#303741;--pri:#6c9bff;--ok:#4cc790;--no:#ff7b7b;color-scheme:dark}}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#000;--card:#15181c;--tx:#eceff3;--sub:#9aa3af;--line:#303741;--pri:#4a7cf0;--ok:#4cc790;--no:#ff7b7b;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#000;--card:#15181c;--tx:#eceff3;--sub:#9aa3af;--line:#303741;--pri:#4a7cf0;--ok:#4cc790;--no:#ff7b7b;color-scheme:dark}
 *,*::before,*::after{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
 main{max-width:760px;margin:0 auto;padding:16px 14px 60px}
 h1{font-size:20px;margin:6px 0 12px}h2{font-size:15px;margin:18px 0 8px}
 .sub{color:var(--sub);font-size:13px}.errc{color:var(--no)}.okc{color:var(--ok)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.seg{margin-bottom:10px;display:flex;flex:none;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:3px;gap:2px}
+.seg button{min-height:34px;padding:4px 10px;font-size:13px;border-radius:9px;background:transparent;color:var(--sub);white-space:nowrap}
+.seg button.on{background:var(--pri);color:#fff;font-weight:600}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .between{display:flex;justify-content:space-between;align-items:center;gap:10px}
 button{font:inherit;min-height:44px;padding:8px 16px;border-radius:12px;border:0;background:var(--pri);color:#fff;cursor:pointer}
@@ -98,6 +103,45 @@ function h(t,o,...c){
   return e;
 }
 function show(...a){APP.replaceChildren(...a.flat(2).filter(Boolean));window.scrollTo(0,0)}
+/* 고치던 내용이 날아가지 않게, 로그인 전에만 자동으로 하고 그 뒤에는 알려만 줘요 */
+const updSafe=()=>{const i=APP.querySelector("input[type=password]");return !!i&&!i.value&&!SETS.length&&!ORIG.length};
+const updLater=()=>{if(document.getElementById("upd"))return;document.body.prepend(h("div",{id:"upd",style:"padding:10px 14px;text-align:center;background:var(--card);border-bottom:1px solid var(--line);font-size:13px"},"관리자 페이지 새 버전이 있어요. 고친 내용을 올린 다음 새로고침해 주세요."))};
+
+/* ---------- 화면 색 (블랙 / 화이트) : 고르기 전에는 폰 설정을 따라가요 ---------- */
+const isDark=()=>{const t=document.documentElement.dataset.theme;return t?t==="dark":matchMedia("(prefers-color-scheme:dark)").matches};
+function paintTop(){let m=document.querySelector('meta[name="theme-color"]');if(!m){m=document.createElement("meta");m.name="theme-color";document.head.append(m)}m.content=isDark()?"#000000":"#f6f7f9"}
+function themeSet(v){const d=document.documentElement.dataset;if(v==="dark"||v==="light")d.theme=v;else delete d.theme;paintTop()}
+function themeBtn(){
+  const box=h("div",{class:"seg",role:"group","aria-label":"테마"});
+  const draw=()=>{const now=document.documentElement.dataset.theme||"auto";
+    box.replaceChildren(...[["light","화이트"],["dark","블랙"],["auto","자동"]].map(([v,t])=>h("button",{class:now===v?"on":"","aria-pressed":String(now===v),onclick:()=>{themeSet(v);try{localStorage.setItem("pmtc_theme",v)}catch(e){};draw()}},t)))};
+  draw();return box;
+}
+matchMedia("(prefers-color-scheme:dark)").addEventListener("change",paintTop);
+paintTop();
+
+/* ---------- 새 버전 자동 적용 ----------
+   폰에 남은 예전 파일로 열렸으면, 서버 파일과 비교해서 다르면 스스로 새로고침해요 */
+const MINE=document.currentScript.textContent;
+let updReady=false,updLast=0;
+async function updCheck(){
+  if(updReady){updApply();return}
+  if(Date.now()-updLast<30000||!location.protocol.startsWith("http"))return;updLast=Date.now();
+  try{
+    const r=await fetch(location.href.split("#")[0],{cache:"no-cache"});if(!r.ok)return;
+    const t=(await r.text()).replace(/\r\n?/g,"\n");
+    if(!t.includes('<main id="app">')||!t.includes("</html>")||t.includes(MINE))return;
+    updReady=true;updApply();
+  }catch(e){}
+}
+function updApply(){
+  if(!updSafe()){updLater();return}
+  try{if(Date.now()-(+sessionStorage.getItem("pmtc_upd")||0)<120000)return;sessionStorage.setItem("pmtc_upd",Date.now())}catch(e){return}
+  location.reload();
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)updCheck()});
+addEventListener("pageshow",e=>{if(e.persisted)updCheck()});
+
 const norm=s=>String(s==null?"":s).toLowerCase().replace(/[\s.,;:!?()\[\]{}'"\-_\/·]/g,"");
 /* ---------- 한/영 키를 안 바꾸고 친 검색어 바꾸기 (두벌식) ---------- */
 const CHO="ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ",JUNG="ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ",JONG=" ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ";
@@ -222,7 +266,7 @@ function login(msg){
     }catch(e){m.className="errc";m.textContent="암호가 틀렸거나 파일을 읽지 못했어요.";pw.value="";btn.disabled=false}
   };
   btn.onclick=go;pw.addEventListener("keydown",e=>{if(e.key==="Enter")go()});
-  show(h("h1",{},"🛠 PMTC 관리자"),h("div",{class:"card"},h("p",{class:"sub"},"사이트 암호를 입력하면 지금 올라가 있는 문제를 불러와요."),pw,btn,m,extra));
+  show(h("div",{class:"between"},h("h1",{},"🛠 PMTC 관리자"),themeBtn()),h("div",{class:"card"},h("p",{class:"sub"},"사이트 암호를 입력하면 지금 올라가 있는 문제를 불러와요."),pw,btn,m,extra));
 }
 
 /* ---------- 드래그로 순서 바꾸기 ----------
@@ -318,7 +362,7 @@ function list(openTopics){
     h("div",{class:"sub",style:"margin-bottom:6px"},"왼쪽 ☰를 끌어서 순서를 바꿔요. 일반 사이트 첫 화면은 2칸씩 왼쪽→오른쪽, 위→아래 순서로 보여요. 숨긴 주제는 일반 사이트에 안 보여요. 바꾼 뒤 저장하고 올리기를 눌러야 반영돼요."),tRows,
     h("div",{class:"row",style:"margin-top:10px"},tNew,tAdd),tMsg));
   if(wasOpen)tBox.open=true;
-  show(h("h1",{},"🛠 PMTC 관리자"),tBox,
+  show(h("div",{class:"between"},h("h1",{},"🛠 PMTC 관리자"),themeBtn()),tBox,
     cards.length?cards:h("div",{class:"card sub"},"세트가 없어요. 아래에서 새 세트를 만드세요."),
     h("div",{class:"row"},h("button",{class:"ghost",onclick:newSet},"+ 새 세트"),h("button",{onclick:publish},"저장하고 올리기 →")));
   if(keepY>=0)window.scrollTo(0,keepY);
@@ -662,7 +706,7 @@ function publish(){
     msg);
 }
 
-login();
+login();updCheck();
 </script>
 </body>
 </html>

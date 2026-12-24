@@ -5,9 +5,11 @@
 <title>PMTC 테스트</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
+<script>try{var T=localStorage.getItem("pmtc_theme");if(T==="dark"||T==="light")document.documentElement.dataset.theme=T}catch(e){}</script>
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--sub:#6a7280;--line:#dfe3e8;--pri:#2557d6;--ok:#16824a;--okbg:#e4f5ec;--no:#c62f2f;--nobg:#fdeaea;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#14171b;--card:#1e2328;--tx:#eceff3;--sub:#9aa3af;--line:#303741;--pri:#6c9bff;--ok:#4cc790;--okbg:#14301f;--no:#ff7b7b;--nobg:#3a1a1a;color-scheme:dark}}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#000;--card:#15181c;--tx:#eceff3;--sub:#9aa3af;--line:#303741;--pri:#4a7cf0;--ok:#4cc790;--okbg:#14301f;--no:#ff7b7b;--nobg:#3a1a1a;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#000;--card:#15181c;--tx:#eceff3;--sub:#9aa3af;--line:#303741;--pri:#4a7cf0;--ok:#4cc790;--okbg:#14301f;--no:#ff7b7b;--nobg:#3a1a1a;color-scheme:dark}
 *,*::before,*::after{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;-webkit-text-size-adjust:100%;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
 main{max-width:640px;margin:0 auto;padding:16px 14px 90px}
@@ -15,6 +17,9 @@ h1{font-size:20px;margin:6px 0 12px}h2{font-size:15px;margin:18px 0 8px}
 .sub{color:var(--sub);font-size:13px}.errc{color:var(--no)}.okc{color:var(--ok)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
 .card.good{border-color:var(--ok)}.card.badc{border-color:var(--no)}
+.seg{margin-bottom:10px;display:flex;flex:none;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:3px;gap:2px}
+.seg button{min-height:34px;padding:4px 10px;font-size:13px;border-radius:9px;background:transparent;color:var(--sub);white-space:nowrap}
+.seg button.on{background:var(--pri);color:#fff;font-weight:600}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .between{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -83,6 +88,45 @@ function h(t,o,...c){
   return e;
 }
 function show(...a){APP.replaceChildren(...a.flat(2).filter(Boolean));window.scrollTo(0,0)}
+/* 문제 푸는 중이나 암호 치는 중에는 안 하고, 첫 화면에 왔을 때 해요 */
+const updSafe=()=>{const i=APP.querySelector("input[type=password]");if(i)return !i.value;return APP.querySelector(".grid")?!!store.get():!APP.querySelector("button,input")};
+const updLater=()=>{};
+
+/* ---------- 화면 색 (블랙 / 화이트) : 고르기 전에는 폰 설정을 따라가요 ---------- */
+const isDark=()=>{const t=document.documentElement.dataset.theme;return t?t==="dark":matchMedia("(prefers-color-scheme:dark)").matches};
+function paintTop(){let m=document.querySelector('meta[name="theme-color"]');if(!m){m=document.createElement("meta");m.name="theme-color";document.head.append(m)}m.content=isDark()?"#000000":"#f6f7f9"}
+function themeSet(v){const d=document.documentElement.dataset;if(v==="dark"||v==="light")d.theme=v;else delete d.theme;paintTop()}
+function themeBtn(){
+  const box=h("div",{class:"seg",role:"group","aria-label":"테마"});
+  const draw=()=>{const now=document.documentElement.dataset.theme||"auto";
+    box.replaceChildren(...[["light","화이트"],["dark","블랙"],["auto","자동"]].map(([v,t])=>h("button",{class:now===v?"on":"","aria-pressed":String(now===v),onclick:()=>{themeSet(v);KV.set("pmtc_theme",v);draw()}},t)))};
+  draw();return box;
+}
+matchMedia("(prefers-color-scheme:dark)").addEventListener("change",paintTop);
+paintTop();
+
+/* ---------- 새 버전 자동 적용 ----------
+   폰에 남은 예전 파일로 열렸으면, 서버 파일과 비교해서 다르면 스스로 새로고침해요 */
+const MINE=document.currentScript.textContent;
+let updReady=false,updLast=0;
+async function updCheck(){
+  if(updReady){updApply();return}
+  if(Date.now()-updLast<30000||!location.protocol.startsWith("http"))return;updLast=Date.now();
+  try{
+    const r=await fetch(location.href.split("#")[0],{cache:"no-cache"});if(!r.ok)return;
+    const t=(await r.text()).replace(/\r\n?/g,"\n");
+    if(!t.includes('<main id="app">')||!t.includes("</html>")||t.includes(MINE))return;
+    updReady=true;updApply();
+  }catch(e){}
+}
+function updApply(){
+  if(!updSafe()){updLater();return}
+  try{if(Date.now()-(+sessionStorage.getItem("pmtc_upd")||0)<120000)return;sessionStorage.setItem("pmtc_upd",Date.now())}catch(e){return}
+  location.reload();
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)updCheck()});
+addEventListener("pageshow",e=>{if(e.persisted)updCheck()});
+
 const sh=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 const norm=s=>String(s==null?"":s).toLowerCase().replace(/[\s.,;:!?()\[\]{}'"\u2018\u2019\u201c\u201d\-_\/·]/g,"");
 const qType=q=>q.t||q.type||(q.img?"pic":"mc");
@@ -98,7 +142,7 @@ async function loadEnc(path){
 /* ---------- 암호 입력 ---------- */
 /* 기기 저장소: localStorage 는 창을 바로 끄면 마지막 기록이 사라질 수 있어서, 즉시 기록되는 IndexedDB 에도 같이 남겨요 */
 const KV=(()=>{
-  const TS="pmtc_ts",KEYS=["pmtc_pw","pmtc_prog","pmtc_wrong","pmtc_hist"],BIG="pmtc_hist",mem={};let db=null,busy=false,okLS=true;const dirty=new Map();
+  const TS="pmtc_ts",KEYS=["pmtc_pw","pmtc_prog","pmtc_wrong","pmtc_hist","pmtc_theme"],BIG="pmtc_hist",mem={};let db=null,busy=false,okLS=true;const dirty=new Map();
   const ls=f=>{try{return f(localStorage)}catch(e){okLS=false;return null}};
   const times=()=>{try{return JSON.parse(ls(l=>l.getItem(TS))||"{}")||{}}catch(e){return{}}};
   const flush=()=>{
@@ -172,7 +216,7 @@ function gate(msg){
   };
   btn.onclick=go;
   pw.addEventListener("keydown",e=>{if(e.key==="Enter")go()});
-  show(h("h1",{},"🔒 PMTC 테스트"),h("div",{class:"card"},pw,
+  show(h("div",{class:"between"},h("h1",{},"🔒 PMTC 테스트"),themeBtn()),h("div",{class:"card"},pw,
     h("label",{class:"row",style:"margin:10px 0 12px;font-size:14px;cursor:pointer"},rem,"이 기기에서 암호 기억하기"),
     btn,m,h("div",{class:"sub"},"내 폰이나 내 컴퓨터에서만 체크하세요.")));
 }
@@ -301,13 +345,14 @@ function studyCard(top,kb){
 function home(){
   const list=TOPICS.filter(t=>!HIDDEN.includes(t)).concat(MAN.some(s=>topicOf(s)==="기타")?["기타"]:[]);
   const pa=progAll(),resume=MAN.filter(s=>pa[s.file]&&!HIDDEN.includes(topicOf(s))).sort((a,b)=>pa[b.file].t-pa[a.file].t).map(s=>progCard(s,home));
-  show(h("h1",{},"📝 PMTC 테스트"),resume,
+  show(h("div",{class:"between"},h("h1",{},"📝 PMTC 테스트"),themeBtn()),resume,
     h("div",{class:"grid"},list.map(tp=>{
       const n=setsOf(tp).length;
       return h("button",{class:"tbtn",onclick:()=>topic(tp)},h("b",{},tp),h("span",{class:"sub"},n?n+"개 세트":"준비 중"));
     })),
     h("button",{class:"tbtn",style:"width:100%;margin-top:10px",onclick:studyHome},h("b",{},"📚 학습자료"),h("span",{class:"sub"},"테스트 문제와 정답을 보면서 공부해요")),
     store.get()?h("div",{style:"margin-top:18px;text-align:center"},h("button",{class:"ghost",onclick:()=>{store.del();PW="";MAN=[];gate()}},"이 기기에서 로그아웃 (암호 기억 지우기)")):null);
+  updCheck();
 }
 function topic(tp){
   curTopic=tp;
@@ -661,7 +706,9 @@ function result(f){
 }
 
 (async()=>{
+  updCheck();
   await KV.open();
+  const th=KV.get("pmtc_theme");if(th)themeSet(th);
   const p=store.get();
   if(!p){gate();return}
   show(h("p",{class:"sub"},"불러오는 중…"));

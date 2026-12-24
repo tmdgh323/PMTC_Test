@@ -17,6 +17,8 @@ h1{font-size:20px;margin:6px 0 12px}h2{font-size:15px;margin:18px 0 8px}
 .sub{color:var(--sub);font-size:13px}.errc{color:var(--no)}.okc{color:var(--ok)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
 .card.good{border-color:var(--ok)}.card.badc{border-color:var(--no)}
+button.fold{display:flex;align-items:center;gap:8px;width:100%;background:transparent;color:var(--tx);padding:8px 2px;margin-top:8px;text-align:left}
+.fold .far{font-size:20px;line-height:1;color:var(--sub);transition:transform .15s}.fold .far.shut{transform:rotate(-90deg)}.fold .sub{margin-left:auto}
 .seg{margin-bottom:10px;display:flex;flex:none;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:3px;gap:2px}
 .seg button{min-height:34px;padding:4px 10px;font-size:13px;border-radius:9px;background:transparent;color:var(--sub);white-space:nowrap}
 .seg button.on{background:var(--pri);color:#fff;font-weight:600}
@@ -142,7 +144,7 @@ async function loadEnc(path){
 /* ---------- 암호 입력 ---------- */
 /* 기기 저장소: localStorage 는 창을 바로 끄면 마지막 기록이 사라질 수 있어서, 즉시 기록되는 IndexedDB 에도 같이 남겨요 */
 const KV=(()=>{
-  const TS="pmtc_ts",KEYS=["pmtc_pw","pmtc_prog","pmtc_wrong","pmtc_hist","pmtc_theme"],BIG="pmtc_hist",mem={};let db=null,busy=false,okLS=true;const dirty=new Map();
+  const TS="pmtc_ts",KEYS=["pmtc_pw","pmtc_prog","pmtc_wrong","pmtc_hist","pmtc_theme","pmtc_fold"],BIG="pmtc_hist",mem={};let db=null,busy=false,okLS=true;const dirty=new Map();
   const ls=f=>{try{return f(localStorage)}catch(e){okLS=false;return null}};
   const times=()=>{try{return JSON.parse(ls(l=>l.getItem(TS))||"{}")||{}}catch(e){return{}}};
   const flush=()=>{
@@ -234,13 +236,21 @@ function stOpts(q){
   stOptMap.set(q,r);return r;
 }
 const stFixed=()=>stData.terms&&["t2d","d2t"].includes(stData.study)?stData.study:"";
+/* 주제 접기/펼치기: 기본은 펼침, 접은 주제만 이 기기에 기억 */
+const folds=()=>{try{const a=JSON.parse(KV.get("pmtc_fold")||"[]");return Array.isArray(a)?a:[]}catch(e){return[]}};
+function studyFold(tp,cards){
+  const ar=h("span",{class:"far","aria-hidden":"true"},"▾"),box=h("div",{},cards),
+    hd=h("button",{class:"fold",onclick:()=>{const on=!box.hidden,f=folds().filter(x=>x!==tp);if(on)f.push(tp);KV.set("pmtc_fold",JSON.stringify(f));paint(on)}},ar,h("b",{},tp),h("span",{class:"sub"},cards.length+"개 세트"));
+  const paint=shut=>{box.hidden=shut;ar.classList.toggle("shut",shut);hd.setAttribute("aria-expanded",String(!shut))};
+  paint(folds().includes(tp));return h("div",{},hd,box);
+}
 function studyHome(){
   const tps=TOPICS.filter(t=>!HIDDEN.includes(t)).concat(MAN.some(s=>topicOf(s)==="기타")?["기타"]:[]).filter(t=>setsOf(t).length);
   show(h("button",{class:"ghost",onclick:home},"← 처음으로"),h("h1",{style:"margin-top:14px"},"📚 학습자료"),
     h("p",{class:"sub"},"세트를 고르면 문제와 정답을 한눈에 보거나, 카드로 넘기며 외울 수 있어요."),
-    tps.length?tps.flatMap(tp=>[h("h2",{},tp),...setsOf(tp).map(s=>h("div",{class:"card between"},
+    tps.length?tps.map(tp=>studyFold(tp,setsOf(tp).map(s=>h("div",{class:"card between"},
       h("div",{},h("b",{},s.title),h("div",{class:"sub"},s.info||"")),
-      h("button",{onclick:()=>studyOpen(s)},"학습")))]):h("div",{class:"card sub"},"아직 자료가 없어요."));
+      h("button",{onclick:()=>studyOpen(s)},"학습"))))):h("div",{class:"card sub"},"아직 자료가 없어요."));
 }
 async function studyOpen(s){
   stSet=s;show(h("p",{class:"sub"},"불러오는 중…"));

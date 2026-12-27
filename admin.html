@@ -16,6 +16,8 @@ main{max-width:760px;margin:0 auto;padding:16px 14px 60px}
 h1{font-size:20px;margin:6px 0 12px}h2{font-size:15px;margin:18px 0 8px}
 .sub{color:var(--sub);font-size:13px}.errc{color:var(--no)}.okc{color:var(--ok)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+button.fold{display:flex;align-items:center;gap:8px;width:100%;background:transparent;color:var(--tx);padding:8px 2px;margin-top:8px;text-align:left}
+.fold .far{font-size:20px;line-height:1;color:var(--sub);transition:transform .15s}.fold .far.shut{transform:rotate(-90deg)}.fold .sub{margin-left:auto}
 .seg{margin-bottom:10px;display:flex;flex:none;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:3px;gap:2px}
 .seg button{min-height:34px;padding:4px 10px;font-size:13px;border-radius:9px;background:transparent;color:var(--sub);white-space:nowrap}
 .seg button.on{background:var(--pri);color:#fff;font-weight:600}
@@ -309,6 +311,15 @@ function sortable(rows,drop){
 const shift=(a,from,to)=>{a.splice(to,0,a.splice(from,1)[0]);return a};
 
 /* ---------- 세트 목록 ---------- */
+/* 주차별 접기/펼치기: 기본은 펼침, 접은 주차만 이 기기에 기억 */
+const FOLD={get(){try{const a=JSON.parse(localStorage.getItem("pmtc_afold")||"[]");return Array.isArray(a)?a:[]}catch(e){return FOLD.mem||[]}},
+  set(t,on){const a=FOLD.get().filter(x=>x!==t);if(on)a.push(t);FOLD.mem=a;try{localStorage.setItem("pmtc_afold",JSON.stringify(a))}catch(e){}}};
+function foldBox(t,cards){
+  const ar=h("span",{class:"far","aria-hidden":"true"},"▾"),box=h("div",{},cards),
+    hd=h("button",{class:"fold",onclick:()=>{const on=!box.hidden;FOLD.set(t,on);paint(on)}},ar,h("b",{},t),h("span",{class:"sub"},cards.length+"개 세트"));
+  const paint=shut=>{box.hidden=shut;ar.classList.toggle("shut",shut);hd.setAttribute("aria-expanded",String(!shut))};
+  paint(FOLD.get().includes(t));return h("div",{class:"sets"},hd,box);
+}
 function list(openTopics){
   if(openTopics!==true)renaming=-1;
   const keepY=openTopics==="stay"||openTopics===true?scrollY:-1,wasOpen=openTopics===true||(openTopics==="stay"&&!!APP.querySelector("details[open]"));
@@ -320,11 +331,12 @@ function list(openTopics){
     const del=h("button",{class:"ghost sm errc"},"삭제");
     del.onclick=()=>{if(!armed){armed=true;del.textContent="한 번 더 누르면 삭제";setTimeout(()=>{armed=false;del.textContent="삭제"},3000);return}SETS.splice(i,1);list()};
     return h("div",{class:"card dragrow"},h("div",{class:"between body"},
-      h("div",{},h("div",{class:"cat"},d.topic),h("b",{},d.title),h("div",{class:"sub"},describe(d))),
-      h("div",{class:"row"},h("button",{class:"sm",onclick:()=>edit(s)},"편집"),del)));
+      h("div",{},h("b",{},d.title),h("div",{class:"sub"},describe(d))),
+      h("div",{class:"row",style:"flex:none;flex-wrap:nowrap"},h("button",{class:"sm",onclick:()=>edit(s)},"편집"),del)));
   });
-  [...new Set(SETS.map(s=>s.data.topic))].forEach(t=>{const ix=SETS.map((s,i)=>i).filter(i=>SETS[i].data.topic===t);
-    sortable(ix.map(i=>cards[i]),(f,to)=>{const g=shift(ix.map(i=>SETS[i]),f,to);ix.forEach((i,k)=>SETS[i]=g[k]);list("stay")})});
+  const groups=[...new Set(SETS.map(s=>s.data.topic))].map(t=>{const ix=SETS.map((s,i)=>i).filter(i=>SETS[i].data.topic===t);
+    sortable(ix.map(i=>cards[i]),(f,to)=>{const g=shift(ix.map(i=>SETS[i]),f,to);ix.forEach((i,k)=>SETS[i]=g[k]);list("stay")});
+    return foldBox(t,ix.map(i=>cards[i]))});
   const tRows=TOPICS.map((t,i)=>{
     const n=SETS.filter(s=>s.data.topic===t).length;
     let armed=false;
@@ -343,7 +355,7 @@ function list(openTopics){
       const ok=()=>{const v=ri.value.trim();
         if(!v){tMsg.className="sub errc";tMsg.textContent="이름을 입력해 주세요.";return}
         if(v!==t&&TOPICS.includes(v)){tMsg.className="sub errc";tMsg.textContent="'"+v+"'은(는) 이미 있어요.";return}
-        TOPICS[i]=v;HIDDEN=HIDDEN.map(x=>x===t?v:x);SETS.forEach(s=>{if(s.data.topic===t)s.data.topic=v});renaming=-1;list(true)};
+        if(FOLD.get().includes(t)){FOLD.set(t,false);FOLD.set(v,true)}TOPICS[i]=v;HIDDEN=HIDDEN.map(x=>x===t?v:x);SETS.forEach(s=>{if(s.data.topic===t)s.data.topic=v});renaming=-1;list(true)};
       ri.addEventListener("keydown",e=>{if(e.key==="Enter")ok()});
       setTimeout(()=>ri.focus(),0);
       return h("div",{style:"padding:6px 0;border-bottom:1px solid var(--line)"},h("div",{class:"sub"},(i+1)+". '"+t+"' 이름 바꾸기"+(n?" (세트 "+n+"개도 같이 바뀌어요)":"")),
@@ -363,7 +375,7 @@ function list(openTopics){
     h("div",{class:"row",style:"margin-top:10px"},tNew,tAdd),tMsg));
   if(wasOpen)tBox.open=true;
   show(h("div",{class:"between"},h("h1",{},"🛠 PMTC 관리자"),themeBtn()),tBox,
-    cards.length?cards:h("div",{class:"card sub"},"세트가 없어요. 아래에서 새 세트를 만드세요."),
+    groups.length?groups:h("div",{class:"card sub"},"세트가 없어요. 아래에서 새 세트를 만드세요."),
     h("div",{class:"row"},h("button",{class:"ghost",onclick:newSet},"+ 새 세트"),h("button",{onclick:publish},"저장하고 올리기 →")));
   if(keepY>=0)window.scrollTo(0,keepY);
 }
@@ -387,7 +399,7 @@ function newSet(){
       if(!a||!a.length)throw new Error("파일 안에 문제가 없어요.");
       const bad=a.findIndex(x=>isQ?!okQ(x):!(x&&x.t&&x.d));if(bad>=0)throw new Error((bad+1)+"번째 문제가 잘못됐어요.");
       const{format,...d}=j;d.topic=TOPICS.includes(d.topic)?d.topic:topic;d.title=title.value.trim()||d.title||f.name.replace(/\.json$/i,"");d.mode=isQ?"bank":"terms";
-      const s={file:null,data:d};SETS.push(s);edit(s);
+      const s={file:null,data:d};SETS.push(s);FOLD.set(s.data.topic,false);edit(s);
     }catch(e){msg.textContent="⚠ "+e.message}
   };
   show(h("h1",{},"새 세트"),h("div",{class:"card"},
@@ -396,7 +408,7 @@ function newSet(){
       h("button",{onclick:()=>{
         if(!title.value.trim()){msg.textContent="세트 이름을 입력해 주세요.";return}
         const s={file:null,data:mode==="terms"?{topic,title:title.value.trim(),mode:"terms",terms:[]}:{topic,title:title.value.trim(),mode:"bank",questions:[]}};
-        SETS.push(s);edit(s);
+        SETS.push(s);FOLD.set(s.data.topic,false);edit(s);
       }},"만들기"),h("button",{class:"ghost",onclick:list},"취소"))),
     h("div",{class:"card"},h("h2",{style:"margin-top:0"},"문제 파일로 한 번에 만들기"),h("div",{class:"sub",style:"margin-bottom:8px"},"받은 .json 문제 파일을 고르면 그림까지 한꺼번에 들어가요. 주제와 이름은 파일에 적힌 대로 들어가고, 다음 화면에서 바꿀 수 있어요."),
       file,h("div",{style:"height:8px"}),h("button",{onclick:load},"파일 불러오기")),msg);
